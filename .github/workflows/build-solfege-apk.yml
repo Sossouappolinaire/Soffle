@@ -1,0 +1,48 @@
+name: Build Solfege Master Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Organiser les fichiers du projet (tout est a la racine du depot)
+        run: |
+          set -e
+          M=app/src/main
+          mkdir -p app $M/java/com/solfege/master $M/res/values $M/res/layout $M/res/drawable
+          mv app-build.gradle app/build.gradle
+          mv AndroidManifest.xml $M/
+          mv MainActivity.java MusicStaffView.java SoundSynthesizer.java ScoreOmr.java ScoreModel.java VoiceSynth.java ScorePlayer.java ImportController.java SolfaParser.java SolfaAiReader.java $M/java/com/solfege/master/
+          mv colors.xml styles.xml $M/res/values/
+          mv activity_main.xml $M/res/layout/
+          mv btn_primary.xml btn_soft.xml card_bg.xml chip_bg.xml edit_bg.xml hero_bg.xml nav_bar_bg.xml nav_selected.xml $M/res/drawable/
+
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolfegeMaster-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
