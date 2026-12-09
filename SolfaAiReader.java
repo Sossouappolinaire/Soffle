@@ -54,8 +54,71 @@ public final class SolfaAiReader {
     public static Result read(String apiKey, String model, byte[] jpeg) throws Exception {
         String b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP);
         boolean claude = apiKey.startsWith("sk-ant-");
-        String text = claude ? callClaude(apiKey, model, b64) : callGroq(apiKey, model, b64);
-        return parse(text);
+        if (claude) {
+            try {
+                return parse(callClaude(apiKey, model, b64));
+            } catch (Exception e) {
+                // modèle saisi introuvable : on réessaie avec le modèle par défaut
+                if (!model.isEmpty() && !model.equals(DEFAULT_CLAUDE_MODEL) && isModelError(e)) {
+                    return parse(callClaude(apiKey, DEFAULT_CLAUDE_MODEL, b64));
+                }
+                throw e;
+            }
+        }
+        Exception first;
+        try {
+            return parse(callGroq(apiKey, model, b64));
+        } catch (Exception e) {
+            if (!isModelError(e)) throw e;
+            first = e;
+        }
+        // le modèle par défaut ou saisi n'existe plus : on cherche les modèles de vision actuellement proposés
+        Exception last = first;
+        int tried = 0;
+        for (String m : visionModels(apiKey)) {
+            if (m.equals(model) || m.equals(DEFAULT_GROQ_MODEL)) continue;
+            if (tried++ >= 4) break;
+            try {
+                return parse(callGroq(apiKey, m, b64));
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        throw new Exception(first.getMessage() + " (essai automatique d'autres modèles de vision : " + last.getMessage() + ")");
+    }
+
+    private static boolean isModelError(Exception e) {
+        String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+        return m.contains("modèle introuvable") || m.contains("model") || m.contains("décommission") || m.contains("decommission");
+    }
+
+    /** Modèles susceptibles de lire une image, d'après la liste que Groq propose aujourd'hui. */
+    private static java.util.List<String> visionModels(String key) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            String resp = get("https://api.groq.com/openai/v1/models", new String[][]{{"Authorization", "Bearer " + key}});
+            JSONArray data = new JSONObject(resp).getJSONArray("data");
+            for (int i = 0; i < data.length(); i++) {
+                String id = data.getJSONObject(i).optString("id", "");
+                String l = id.toLowerCase();
+                boolean bad = l.contains("whisper") || l.contains("guard") || l.contains("tts") || l.contains("embed")
+                        || l.contains("allam") || l.contains("compound");
+                boolean vision = l.contains("llama-4") || l.contains("vision") || l.contains("-vl") || l.contains("scout")
+                        || l.contains("maverick") || l.contains("qwen");
+                if (!bad && vision) out.add(id);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private static String get(String url, String[][] headers) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        for (String[] h : headers) c.setRequestProperty(h[0], h[1]);
+        int code = c.getResponseCode();
+        if (code < 200 || code >= 300) throw new Exception("erreur " + code);
+        return readAll(c.getInputStream());
     }
 
     private static String callGroq(String key, String model, String b64) throws Exception {

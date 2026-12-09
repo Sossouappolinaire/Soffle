@@ -3,10 +3,8 @@ package com.solfege.master;
 import java.util.List;
 
 /**
- * Rendu des voix chantées. La seule source de voix est la voix Google du téléphone (moteur
- * « Synthèse vocale Google », français) : voir GoogleVoice (récupération des syllabes) et
- * SampleVoice (chant sur toutes les hauteurs). Il n'y a plus de voix de synthèse de secours :
- * tant que la voix Google n'est pas téléchargée, {@link #renderVoice} renvoie du silence.
+ * Rendu des voix de la partition. Les voix sont jouées par des instruments (voir InstrumentSynth) :
+ * piano pour Soprano, Alto et Ténor, basse pour la Basse. Tout est calculé dans l'appli, rien à télécharger.
  */
 public final class VoiceSynth {
     private VoiceSynth() {}
@@ -17,22 +15,29 @@ public final class VoiceSynth {
         return 440.0 * Math.pow(2.0, (midi - 69) / 12.0);
     }
 
-    /** Rend une voix (0 Soprano, 1 Alto, 2 Ténor, 3 Basse) en mono (−1..1) avec la voix Google ; silence si indisponible. */
+    /** Rend une voix (0 Soprano, 1 Alto, 2 Ténor = piano ; 3 Basse = basse) en mono (−1..1). */
     public static float[] renderVoice(List<ScoreModel.PNote> notes, int voiceIndex, double beatSec, double totalBeats) {
-        float[] sampled = SampleVoice.render(notes, voiceIndex, beatSec, totalBeats);
-        if (sampled != null) return sampled;
-        return new float[(int) Math.ceil((totalBeats * beatSec + 1.2) * SR)];
+        return InstrumentSynth.render(notes, voiceIndex, beatSec, totalBeats);
     }
 
     /** Additionne plusieurs voix, ajoute un peu de réverbération et convertit en PCM 16 bits. */
     public static short[] mixToPcm(List<float[]> voices, List<Float> gains) {
+        return mixToPcm(voices, gains, null);
+    }
+
+    /**
+     * Comme ci-dessus ; dry[k] = true : la voix k reste « sèche », sans réverbération (elle est ajoutée telle quelle).
+     */
+    public static short[] mixToPcm(List<float[]> voices, List<Float> gains, boolean[] dry) {
         int len = 0;
         for (float[] v : voices) len = Math.max(len, v.length);
-        float[] mix = new float[len];
+        float[] mix = new float[len];      // voix qui reçoivent la réverbération
+        float[] dryMix = new float[len];   // voix sèches
         for (int k = 0; k < voices.size(); k++) {
             float[] v = voices.get(k);
             float g = gains.get(k);
-            for (int i = 0; i < v.length; i++) mix[i] += v[i] * g;
+            float[] dst = dry != null && k < dry.length && dry[k] ? dryMix : mix;
+            for (int i = 0; i < v.length; i++) dst[i] += v[i] * g;
         }
         int[] delays = {1103, 1427, 1789};
         float[] wet = new float[len];
@@ -46,7 +51,7 @@ public final class VoiceSynth {
         }
         double peak = 1e-9;
         for (int i = 0; i < len; i++) {
-            mix[i] = mix[i] + 0.22f * wet[i] / 3f;
+            mix[i] = mix[i] + 0.22f * wet[i] / 3f + dryMix[i];
             peak = Math.max(peak, Math.abs(mix[i]));
         }
         short[] pcm = new short[len];

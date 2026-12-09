@@ -272,7 +272,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="12dp"
                     android:lineSpacingExtra="3dp"
-                    android:text="Importez une image de partition : avec portée (clés Sol, Fa, Ut) ou en solfège chiffré (d r m f s l t), même écrite à la main. Les 4 voix sont identifiées : voix féminine pour Soprano et Alto, voix masculine pour Ténor et Basse."
+                    android:text="Importez une image de partition : avec portée (clés Sol, Fa, Ut) ou en solfège chiffré (d r m f s l t), même écrite à la main. Les 4 voix sont identifiées : Soprano, Alto et Ténor sont jouées au piano, la Basse est jouée à la basse."
                     android:textColor="@color/text_dark"
                     android:textSize="14sp" />
 
@@ -302,6 +302,16 @@
                     android:textColor="@color/text_muted"
                     android:textSize="13sp"
                     android:textStyle="bold" />
+
+                <ProgressBar
+                    android:id="@+id/progressImport"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="14dp"
+                    android:layout_marginTop="8dp"
+                    android:max="1000"
+                    android:progress="0"
+                    android:visibility="gone" />
 
                 <ImageView
                     android:id="@+id/ivScorePreview"
@@ -372,7 +382,8 @@
                         android:id="@+id/btnSolfaAi"
                         style="@style/BtnPrimary"
                         android:layout_marginTop="8dp"
-                        android:text="🤖 Lire l’image avec l’IA" />
+                        android:visibility="gone"
+                        android:text="🔄 Réessayer la lecture par l’IA" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -648,6 +659,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="28dp"
+                    android:visibility="gone"
                     android:text="🎙 Voix réelle de Google"
                     android:textColor="@color/text_dark"
                     android:textSize="18sp"
@@ -658,6 +670,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="3dp"
+                    android:visibility="gone"
                     android:text="Do, Ré, Mi, Fa, Sol, La, Si sont prononcés une seule fois par la voix « Synthèse vocale Google » du téléphone, avec les mêmes réglages que dans les cours. L’application les garde sur le téléphone et les enchaîne sur la mélodie, sans connexion (aucune clé, gratuit). Le téléchargement dure environ une à deux minutes (une seule fois). Si vous aviez déjà téléchargé l’ancienne voix, retéléchargez-la."
                     android:textColor="@color/text_muted"
                     android:textSize="13sp" />
@@ -666,6 +679,7 @@
                     android:id="@+id/btnGoogleVoiceDownload"
                     style="@style/BtnPrimary"
                     android:layout_marginTop="12dp"
+                    android:visibility="gone"
                     android:text="⬇️ Télécharger la voix Google" />
 
                 <TextView
@@ -674,6 +688,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:lineSpacingExtra="3dp"
+                    android:visibility="gone"
                     android:text="Voix Google : pas encore téléchargée."
                     android:textColor="@color/text_dark"
                     android:textSize="14sp"
@@ -684,6 +699,7 @@
                     android:id="@+id/btnGoogleVoiceRemove"
                     style="@style/BtnSoft"
                     android:layout_marginTop="8dp"
+                    android:visibility="gone"
                     android:text="🗑 Retirer la voix Google" />
             </LinearLayout>
         </LinearLayout>

@@ -76,9 +76,6 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        // charge et analyse les syllabes de la voix Google en arrière-plan (sans effet si elles ne sont pas téléchargées)
-        final android.content.Context appCtx = getApplicationContext();
-        new Thread(() -> SampleVoice.init(appCtx)).start();
 
         bindViews();
         importController = new ImportController(this);
@@ -253,10 +250,6 @@ public class MainActivity extends AppCompatActivity {
         final int voiceIndex = activeVoiceIndex;
         final int shift = activeOctaveMultiplier < 1.0 ? -12 : 0;
         songPlayer.stop();
-        if (!SampleVoice.available()) {
-            Toast.makeText(this, "Téléchargez d'abord la voix Google dans ⚙️ Paramètres.", Toast.LENGTH_LONG).show();
-            return;
-        }
         new Thread(() -> {
             int[] semis = {0, 2, 4, 5, 7, 9, 11};
             List<ScoreModel.PNote> list = new ArrayList<>();
@@ -271,7 +264,7 @@ public class MainActivity extends AppCompatActivity {
             double beatSec = 0.55;
             List<float[]> bufs = new ArrayList<>();
             bufs.add(VoiceSynth.renderVoice(list, voiceIndex, beatSec, notes.size()));
-            short[] pcm = VoiceSynth.mixToPcm(bufs, Arrays.asList(1f));
+            short[] pcm = VoiceSynth.mixToPcm(bufs, Arrays.asList(1f), new boolean[]{voiceIndex == 0});
             runOnUiThread(() -> songPlayer.play(pcm, VoiceSynth.SR));
         }).start();
     }

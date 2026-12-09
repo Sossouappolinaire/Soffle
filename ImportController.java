@@ -63,6 +63,9 @@ public final class ImportController {
     private final TextView tvStatus, btnLayout, btnKey, tvTempo, btnTonic;
     private final ImageView ivPreview;
     private final ProgressBar progressPlay;
+    private final ProgressBar progressImport;
+    private final View btnAi;
+    private Runnable aiTicker;
     private final TextView tvPlayProgress;
     private final LinearLayout voicesContainer;
     private final View layoutStaffControls, layoutSolfa;
@@ -97,6 +100,8 @@ public final class ImportController {
         tvTempo = act.findViewById(R.id.tvTempo);
         ivPreview = act.findViewById(R.id.ivScorePreview);
         progressPlay = act.findViewById(R.id.progressPlay);
+        progressImport = act.findViewById(R.id.progressImport);
+        btnAi = act.findViewById(R.id.btnSolfaAi);
         tvPlayProgress = act.findViewById(R.id.tvPlayProgress);
         voicesContainer = act.findViewById(R.id.voicesContainer);
         layoutStaffControls = act.findViewById(R.id.layoutStaffControls);
@@ -213,10 +218,12 @@ public final class ImportController {
     private void startImport(Uri uri) {
         player.stop();
         stopProgress(false);
-        setStatus("Analyse de la partition en cours…");
+        btnAi.setVisibility(View.GONE);
+        showProgress(60, "1/3 · Lecture de l'image…");
         exec.submit(() -> {
             try {
                 Bitmap bmp = decode(uri);
+                ui.post(() -> showProgress(180, "2/3 · Détection des portées et des notes…"));
                 int w = bmp.getWidth(), h = bmp.getHeight();
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 bmp.compress(Bitmap.CompressFormat.JPEG, 88, bos);
@@ -238,7 +245,8 @@ public final class ImportController {
                 ScoreOmr.Analysis an = ScoreOmr.analyze(gray, w, h);
                 int heads = 0;
                 for (ScoreOmr.Staff st : an.staves) heads += st.heads.size();
-                final boolean hasStaff = !an.staves.isEmpty() && heads >= 2;
+                // avec la licence IA, une lecture optique qui trouve très peu de notes est jugée ratée : l'IA prend le relais
+                final boolean hasStaff = !an.staves.isEmpty() && heads >= (LicenseManager.isActive(act) ? 8 : 2);
                 double k = hasStaff ? 0.55 : 1.0;
                 int[] light = new int[w * h];
                 for (int i = 0; i < light.length; i++) {
@@ -248,7 +256,7 @@ public final class ImportController {
                 Bitmap base = Bitmap.createBitmap(light, w, h, Bitmap.Config.ARGB_8888);
                 ui.post(() -> onAnalysed(an, base, jpeg, hasStaff));
             } catch (Throwable t) {
-                ui.post(() -> setStatus("Impossible de lire cette image : " + t.getMessage()));
+                ui.post(() -> { hideProgress(); setStatus("Impossible de lire cette image : " + t.getMessage()); });
             }
         });
     }
@@ -304,6 +312,7 @@ public final class ImportController {
             refreshLabels();
             if (pendingMeta != null) {
                 applyMetaSolfa();
+                hideProgress();
                 setStatus("📂 « " + currentName + " » rechargée hors ligne. Touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
                 pendingMeta = null;
                 return;
@@ -313,6 +322,7 @@ public final class ImportController {
                 setStatus("Les portées n'ont pas pu être lues directement (photo courbée ou solfège chiffré). Lecture de la partition par l'IA…");
                 runAi();
             } else {
+                hideProgress();
                 setStatus("Les portées de cette image n'ont pas pu être lues directement (photo courbée, solfège chiffré…). Activez votre licence IA dans ⚙️ Paramètres (fichier clicence.kop) : l'IA lit alors les partitions sur portées comme le solfège chiffré. Sinon, saisissez le texte de chaque voix.");
             }
             return;
@@ -323,6 +333,7 @@ public final class ImportController {
         clefBase = ScoreModel.defaultClefs(an, perSystem);
         boolean reloaded = pendingMeta != null;
         if (reloaded) applyMetaStaff();
+        hideProgress();
         rebuild();
         if (reloaded) {
             setStatus("📂 « " + currentName + " » rechargée hors ligne. " + tvStatus.getText());
@@ -340,25 +351,49 @@ public final class ImportController {
             return;
         }
         if (!LicenseManager.isActive(act)) {
+            hideProgress();
             setStatus("Licence IA non activée : importez le fichier clicence.kop dans ⚙️ Paramètres.");
             return;
         }
         final String key = LicenseManager.key(act);
         final String model = LicenseManager.model(act);
-        setStatus("Lecture de la partition par l'IA (quelques secondes)…");
+        btnAi.setVisibility(View.GONE);
+        showProgress(400, "3/3 · Lecture de la partition par l'IA (10 à 40 secondes)…");
+        startAiTicker();
         final byte[] jpeg = lastJpeg;
         exec.submit(() -> {
             try {
                 SolfaAiReader.Result r = SolfaAiReader.read(key, model, jpeg);
                 ui.post(() -> applyAi(r));
             } catch (Throwable t) {
-                ui.post(() -> setStatus("L'IA n'a pas pu lire l'image : " + t.getMessage()
-                        + ". Vous pouvez saisir ou corriger le texte à la main."));
+                final String msg = t.getMessage() == null ? t.toString() : t.getMessage();
+                ui.post(() -> aiFailed(msg));
             }
         });
     }
 
+    private void aiFailed(String msg) {
+        hideProgress();
+        btnAi.setVisibility(View.VISIBLE);
+        setStatus("❌ L'IA n'a pas pu lire la partition. Touchez « Réessayer » ou saisissez le texte de chaque voix.");
+        new AlertDialog.Builder(act)
+                .setTitle("Lecture par l'IA impossible")
+                .setMessage(msg)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
     private void applyAi(SolfaAiReader.Result r) {
+        boolean any = false;
+        for (int i = 0; i < 4; i++) if (r.voices[i] != null && r.voices[i].replaceAll("[\\s|:\\-]", "").length() > 0) any = true;
+        if (!any) {
+            aiFailed("L'IA a répondu, mais n'a trouvé aucune note dans l'image. Vérifiez que la partition est bien visible "
+                    + "(photo nette, bien cadrée), puis réessayez.");
+            return;
+        }
+        stopAiTicker();
+        progressImport.setProgress(1000);
+        ui.postDelayed(this::hideProgress, 900);
         for (int i = 0; i < 4; i++) etVoice[i].setText(r.voices[i]);
         int pc = SolfaParser.tonicFromName(r.tonic);
         if (pc >= 0) tonicPc = pc;
@@ -367,8 +402,40 @@ public final class ImportController {
         int total = 0;
         for (ScoreModel.Voice v : voices) total += v.notes.size();
         saveCurrent();
-        setStatus("Lecture terminée : tonalité " + SolfaParser.TONIC_NAMES[tonicPc] + ", " + total
-                + " notes. L'IA peut se tromper sur l'écriture manuscrite : vérifiez le texte de chaque voix, corrigez-le si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+        setStatus("✅ Lecture terminée : tonalité " + SolfaParser.TONIC_NAMES[tonicPc] + ", " + total
+                + " notes. L'IA peut se tromper : vérifiez le texte de chaque voix, corrigez-le si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+    }
+
+    // ------------------------------------------------------------ barre de progression de l'import
+
+    private void showProgress(int v, String msg) {
+        progressImport.setVisibility(View.VISIBLE);
+        progressImport.setProgress(v);
+        setStatus(msg);
+    }
+
+    private void hideProgress() {
+        stopAiTicker();
+        progressImport.setVisibility(View.GONE);
+    }
+
+    /** Pendant l'attente de l'IA, la barre avance doucement de 40 % vers 95 %. */
+    private void startAiTicker() {
+        stopAiTicker();
+        final long t0 = System.currentTimeMillis();
+        aiTicker = new Runnable() {
+            @Override public void run() {
+                double f = Math.min(1.0, (System.currentTimeMillis() - t0) / 45000.0);
+                progressImport.setProgress((int) (400 + 550 * (1 - Math.pow(1 - f, 2))));
+                ui.postDelayed(this, 300);
+            }
+        };
+        ui.post(aiTicker);
+    }
+
+    private void stopAiTicker() {
+        if (aiTicker != null) ui.removeCallbacks(aiTicker);
+        aiTicker = null;
     }
 
     private List<ScoreModel.Voice> buildSolfa() {
@@ -686,13 +753,9 @@ public final class ImportController {
     private void playVoices(int[] which) {
         player.stop();
         stopProgress(false);
-        if (!SampleVoice.available()) {
-            setStatus("Téléchargez d'abord la voix Google du téléphone dans ⚙️ Paramètres : c'est la seule voix utilisée pour lire le solfège.");
-            return;
-        }
         final double beatSec = 60.0 / bpm;
         final List<ScoreModel.Voice> snap = new ArrayList<>(voices);
-        setStatus("Synthèse des voix…");
+        setStatus("Préparation du son…");
         exec.submit(() -> {
             try {
                 double total = 0;
@@ -704,11 +767,13 @@ public final class ImportController {
                     bufs.add(VoiceSynth.renderVoice(voice.notes, v, beatSec, total));
                     gains.add(VOICE_GAIN[v]);
                 }
-                short[] pcm = VoiceSynth.mixToPcm(bufs, gains);
+                boolean[] dry = new boolean[which.length];
+                for (int k = 0; k < which.length; k++) dry[k] = which[k] == 0;   // soprano : voix sèche
+                short[] pcm = VoiceSynth.mixToPcm(bufs, gains, dry);
                 final String msg;
                 if (which.length == 1) {
                     ScoreModel.Voice vv = snap.get(which[0]);
-                    msg = "Lecture : " + vv.name + " (voix Google du cours)";
+                    msg = "Lecture : " + vv.name + (which[0] == 3 ? " (à la basse)" : " (au piano)");
                 } else {
                     msg = "Lecture des " + which.length + " voix ensemble";
                 }
