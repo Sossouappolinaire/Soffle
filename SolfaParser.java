@@ -135,6 +135,7 @@ public final class SolfaParser {
                             pn.start = start + (double) j / n;
                             pn.dur = 1.0 / n;
                             pn.midi = base + 12 * nt[2] + SEMIS[nt[0]] + nt[1];
+                            pn.syl = nt[0];
                             voices.get(v).notes.add(pn);
                             voices.get(v).present = true;
                             last = pn;

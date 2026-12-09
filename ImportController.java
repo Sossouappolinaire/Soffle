@@ -17,6 +17,7 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -51,6 +52,8 @@ public final class ImportController {
 
     private final TextView tvStatus, btnLayout, btnKey, tvTempo, btnTonic;
     private final ImageView ivPreview;
+    private final ProgressBar progressPlay;
+    private final TextView tvPlayProgress;
     private final LinearLayout voicesContainer;
     private final View layoutStaffControls, layoutSolfa;
     private final EditText etApiKey, etModel;
@@ -79,6 +82,8 @@ public final class ImportController {
         btnTonic = act.findViewById(R.id.btnTonic);
         tvTempo = act.findViewById(R.id.tvTempo);
         ivPreview = act.findViewById(R.id.ivScorePreview);
+        progressPlay = act.findViewById(R.id.progressPlay);
+        tvPlayProgress = act.findViewById(R.id.tvPlayProgress);
         voicesContainer = act.findViewById(R.id.voicesContainer);
         layoutStaffControls = act.findViewById(R.id.layoutStaffControls);
         layoutSolfa = act.findViewById(R.id.layoutSolfa);
@@ -126,7 +131,7 @@ public final class ImportController {
         act.findViewById(R.id.btnReadT).setOnClickListener(v -> readVoices(new int[]{2}));
         act.findViewById(R.id.btnReadB).setOnClickListener(v -> readVoices(new int[]{3}));
         act.findViewById(R.id.btnPlayAll).setOnClickListener(v -> readVoices(new int[]{0, 1, 2, 3}));
-        act.findViewById(R.id.btnStopAudio).setOnClickListener(v -> player.stop());
+        act.findViewById(R.id.btnStopAudio).setOnClickListener(v -> { player.stop(); stopProgress(true); });
         act.findViewById(R.id.btnTempoMinus).setOnClickListener(v -> changeTempo(-10));
         act.findViewById(R.id.btnTempoPlus).setOnClickListener(v -> changeTempo(10));
         btnLayout.setOnClickListener(v -> cycleLayout());
@@ -139,10 +144,11 @@ public final class ImportController {
         refreshLabels();
     }
 
-    public void stop() { player.stop(); }
+    public void stop() { player.stop(); stopProgress(false); }
 
     public void release() {
         player.stop();
+        ui.removeCallbacksAndMessages(null);
         exec.shutdownNow();
     }
 
@@ -156,6 +162,7 @@ public final class ImportController {
     private void onImagePicked(Uri uri) {
         if (uri == null) return;
         player.stop();
+        stopProgress(false);
         setStatus("Analyse de la partition en cours…");
         exec.submit(() -> {
             try {
@@ -471,6 +478,7 @@ public final class ImportController {
 
     private void playVoices(int[] which) {
         player.stop();
+        stopProgress(false);
         final double beatSec = 60.0 / bpm;
         final List<ScoreModel.Voice> snap = new ArrayList<>(voices);
         setStatus("Synthèse des voix…");
@@ -496,10 +504,96 @@ public final class ImportController {
                 ui.post(() -> {
                     player.play(pcm, VoiceSynth.SR);
                     setStatus(msg);
+                    startProgress(pcm.length / (double) VoiceSynth.SR, snap, which, beatSec);
                 });
             } catch (Throwable t) {
                 ui.post(() -> setStatus("Erreur de synthèse : " + t.getMessage()));
             }
         });
+    }
+    // ------------------------------------------------------------ progression de la lecture
+
+    private Runnable ticker;
+    private double progTotal;
+    private List<ScoreModel.Voice> progVoices;
+    private int[] progWhich;
+    private double progBeatSec;
+    private int progSignature = -1;
+
+    private static String mmss(double sec) {
+        int s = (int) Math.max(0, Math.round(sec));
+        return (s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
+    }
+
+    private void startProgress(double totalSec, List<ScoreModel.Voice> snap, int[] which, double beatSec) {
+        stopProgress(false);
+        progTotal = Math.max(0.1, totalSec);
+        progVoices = snap;
+        progWhich = which;
+        progBeatSec = beatSec;
+        progSignature = -1;
+        ticker = new Runnable() {
+            @Override public void run() {
+                if (ticker != this) return;
+                double pos = player.positionSec();
+                boolean playing = player.isPlaying();
+                if (pos < 0 || !playing) {
+                    stopProgress(true);
+                    progressPlay.setProgress(progressPlay.getMax());
+                    tvPlayProgress.setText("✅ Lecture terminée (" + mmss(progTotal) + ")");
+                    return;
+                }
+                progressPlay.setProgress((int) Math.min(progressPlay.getMax(), pos / progTotal * progressPlay.getMax()));
+                tvPlayProgress.setText("▶ Lecture : " + mmss(pos) + " / " + mmss(progTotal));
+                highlight(pos);
+                ui.postDelayed(this, 60);
+            }
+        };
+        ui.post(ticker);
+    }
+
+    /** Arrête le suivi ; reset = remettre la barre à zéro et retirer la surbrillance. */
+    private void stopProgress(boolean reset) {
+        ticker = null;
+        if (reset) {
+            progressPlay.setProgress(0);
+            tvPlayProgress.setText("⏱ Lecture : 0:00 / " + mmss(progTotal));
+            progSignature = -1;
+            refreshOverlay();
+        } else if (progressPlay != null) {
+            progressPlay.setProgress(0);
+        }
+    }
+
+    /** Notes déjà chantées en vert pâle, note(s) en cours en vert vif, sur l'image de la partition. */
+    private void highlight(double pos) {
+        if (overlayBitmap == null || solfaMode || progVoices == null) return;
+        double beat = pos / progBeatSec;
+        int sig = 17;
+        for (int v : progWhich) {
+            for (ScoreModel.PNote n : progVoices.get(v).notes) {
+                if (n.hx < 0) continue;
+                if (n.start <= beat) sig = sig * 31 + 1;
+                if (n.start <= beat && beat < n.start + n.dur) sig = sig * 31 + System.identityHashCode(n);
+            }
+        }
+        if (sig == progSignature) return;
+        progSignature = sig;
+        Bitmap copy = overlayBitmap.copy(Bitmap.Config.ARGB_8888, true);
+        Canvas c = new Canvas(copy);
+        Paint done = new Paint(Paint.ANTI_ALIAS_FLAG);
+        done.setStyle(Paint.Style.FILL);
+        done.setColor(0x502E8B57);
+        Paint now = new Paint(Paint.ANTI_ALIAS_FLAG);
+        now.setStyle(Paint.Style.FILL);
+        now.setColor(0xB0FFC400);
+        for (int v : progWhich) {
+            for (ScoreModel.PNote n : progVoices.get(v).notes) {
+                if (n.hx < 0 || n.start > beat) continue;
+                boolean active = beat < n.start + n.dur;
+                c.drawCircle(n.hx, n.hy, n.hr * (active ? 1.25f : 1f), active ? now : done);
+            }
+        }
+        ivPreview.setImageBitmap(copy);
     }
 }

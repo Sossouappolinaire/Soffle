@@ -11,6 +11,9 @@ public final class ScoreModel {
     public static final class PNote {
         public double start, dur;   // en temps (noires)
         public int midi;
+        public int syl = -1;                 // 0..6 = do ré mi fa sol la si (syllabe chantée)
+        public int hx = -1, hy = -1;         // position de la note sur l'image (surbrillance), -1 = inconnue
+        public float hr;                     // rayon de la surbrillance
     }
 
     public static final class Voice {
@@ -74,8 +77,8 @@ public final class ScoreModel {
     }
 
     private static final class Item {
-        int x, pos, voice, slot;
-        double beats, start;
+        int x, y, pos, voice, slot;
+        double beats, start, space;
     }
 
     private static int midiOf(int diatonic, int keySig) {
@@ -149,7 +152,10 @@ public final class ScoreModel {
                     pn.start = offset + it.start;
                     pn.dur = d;
                     int base = clefBase[Math.min(it.slot, clefBase.length - 1)];
-                    pn.midi = midiOf(Math.max(0, base + it.pos), keySig);
+                    int dia = Math.max(0, base + it.pos);
+                    pn.midi = midiOf(dia, keySig);
+                    pn.syl = dia % 7;
+                    pn.hx = it.x; pn.hy = it.y; pn.hr = (float) (it.space * 0.85);
                     voices.get(v).notes.add(pn);
                     voices.get(v).present = true;
                     sysEnd = Math.max(sysEnd, it.start + d);
@@ -184,18 +190,18 @@ public final class ScoreModel {
             }
             int x = (int) Math.round(mx / g.size());
             if (perSystem == 2) {
-                out.add(item(x, hi, 2 * slot, slot));
-                out.add(item(x, lo, 2 * slot + 1, slot));
+                out.add(item(x, hi, 2 * slot, slot, st.space));
+                out.add(item(x, lo, 2 * slot + 1, slot, st.space));
             } else {
                 int voice = perSystem == 4 ? slot : perSystem == 3 ? (slot == 2 ? 3 : slot) : 0;
-                out.add(item(x, hi, voice, slot));
+                out.add(item(x, hi, voice, slot, st.space));
             }
         }
     }
 
-    private static Item item(int x, ScoreOmr.Head h, int voice, int slot) {
+    private static Item item(int x, ScoreOmr.Head h, int voice, int slot, double space) {
         Item it = new Item();
-        it.x = x; it.pos = h.pos; it.beats = h.beats; it.voice = voice; it.slot = slot;
+        it.x = x; it.y = h.y; it.space = space; it.pos = h.pos; it.beats = h.beats; it.voice = voice; it.slot = slot;
         return it;
     }
 }

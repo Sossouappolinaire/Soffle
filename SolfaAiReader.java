@@ -18,7 +18,7 @@ import org.json.JSONObject;
 public final class SolfaAiReader {
     private SolfaAiReader() {}
 
-    public static final String DEFAULT_GROQ_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+    public static final String DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
     public static final String DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
 
     public static final class Result {
@@ -57,7 +57,8 @@ public final class SolfaAiReader {
         JSONObject body = new JSONObject()
                 .put("model", model.isEmpty() ? DEFAULT_GROQ_MODEL : model)
                 .put("temperature", 0)
-                .put("max_tokens", 4000)
+                .put("max_tokens", 8000)
+                .put("response_format", new JSONObject().put("type", "json_object"))
                 .put("messages", new JSONArray().put(msg));
         String resp = post("https://api.groq.com/openai/v1/chat/completions", body.toString(),
                 new String[][]{{"Authorization", "Bearer " + key}});
@@ -106,6 +107,8 @@ public final class SolfaAiReader {
                 if (e != null) detail = e.optString("message", out);
             } catch (Exception ignored) { }
             if (code == 401 || code == 403) throw new Exception("clé API refusée (" + code + ")");
+            if (code == 404) throw new Exception("modèle introuvable ou retiré (" + detail + "). "
+                    + "Videz le champ « modèle » ou saisissez un modèle de vision actuel.");
             throw new Exception("erreur " + code + " : " + detail);
         }
         return out;
@@ -121,6 +124,8 @@ public final class SolfaAiReader {
     }
 
     static Result parse(String text) throws Exception {
+        // Certains modèles (Qwen…) peuvent renvoyer leur réflexion entre <think>…</think>
+        text = text.replaceAll("(?s)<think>.*?</think>", "");
         int a = text.indexOf('{'), b = text.lastIndexOf('}');
         if (a < 0 || b <= a) throw new Exception("réponse de l'IA illisible");
         JSONObject o = new JSONObject(text.substring(a, b + 1));

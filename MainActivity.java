@@ -50,6 +50,8 @@ public class MainActivity extends AppCompatActivity {
     private final List<Integer> songBasse   = Arrays.asList(0, 0, 3, 0, 0, 3, 0, 4);
     private List<Integer> activeSongNotes = songSoprano;
     private double activeOctaveMultiplier = 1.0;
+    private boolean activeFemale = true;
+    private final ScorePlayer songPlayer = new ScorePlayer();
 
     private SpeechRecognizer speechRecognizer;
     private TextToSpeech tts;
@@ -152,6 +154,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void switchTab(int tab) {
         if (tab != 1 && tts != null) tts.stop();
+        songPlayer.stop();
         layoutCours.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
         layoutExo.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
         layoutChant.setVisibility(tab == 3 ? View.VISIBLE : View.GONE);
@@ -220,8 +223,7 @@ public class MainActivity extends AppCompatActivity {
         RadioGroup rgPupitre = findViewById(R.id.rgPupitre);
         rgPupitre.setOnCheckedChangeListener((group, checkedId) -> updatePupitreSelection(checkedId));
 
-        findViewById(R.id.btnPlaySong).setOnClickListener(v ->
-            SoundSynthesizer.playSequence(activeSongNotes, activeOctaveMultiplier, 350));
+        findViewById(R.id.btnPlaySong).setOnClickListener(v -> playSongWithVoice());
 
         findViewById(R.id.btnReadSongVoice).setOnClickListener(v -> {
             isSongModeVoice = true;
@@ -229,7 +231,33 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    /** Chante la mélodie du pupitre choisi (voix féminine pour soprano/alto, masculine pour ténor/basse). */
+    private void playSongWithVoice() {
+        final List<Integer> notes = new ArrayList<>(activeSongNotes);
+        final boolean female = activeFemale;
+        final int shift = activeOctaveMultiplier < 1.0 ? -12 : 0;
+        songPlayer.stop();
+        new Thread(() -> {
+            int[] semis = {0, 2, 4, 5, 7, 9, 11};
+            List<ScoreModel.PNote> list = new ArrayList<>();
+            for (int i = 0; i < notes.size(); i++) {
+                ScoreModel.PNote n = new ScoreModel.PNote();
+                n.start = i;
+                n.dur = 1;
+                n.syl = notes.get(i);
+                n.midi = 60 + shift + semis[notes.get(i)];
+                list.add(n);
+            }
+            double beatSec = 0.55;
+            List<float[]> bufs = new ArrayList<>();
+            bufs.add(VoiceSynth.renderVoice(list, female, beatSec, notes.size()));
+            short[] pcm = VoiceSynth.mixToPcm(bufs, Arrays.asList(1f));
+            runOnUiThread(() -> songPlayer.play(pcm, VoiceSynth.SR));
+        }).start();
+    }
+
     private void updatePupitreSelection(int checkedId) {
+        activeFemale = checkedId == R.id.rbSoprano || checkedId == R.id.rbAlto;
         if (checkedId == R.id.rbSoprano) {
             activeSongNotes = songSoprano;
             activeOctaveMultiplier = 1.0;
@@ -407,6 +435,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        songPlayer.stop();
         if (importController != null) importController.release();
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
