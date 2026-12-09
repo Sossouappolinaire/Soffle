@@ -18,10 +18,8 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Accepter les licences Android (SDK deja present sur le runner)
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -35,7 +33,7 @@ jobs:
           mkdir -p app $M/java/com/solfege/master $M/res/values $M/res/layout $M/res/drawable
           mv app-build.gradle app/build.gradle
           mv AndroidManifest.xml $M/
-          mv MainActivity.java MusicStaffView.java SoundSynthesizer.java ScoreOmr.java ScoreModel.java VoiceSynth.java ScorePlayer.java ImportController.java SolfaParser.java SolfaAiReader.java $M/java/com/solfege/master/
+          mv *.java $M/java/com/solfege/master/
           mv colors.xml styles.xml $M/res/values/
           mv activity_main.xml $M/res/layout/
           mv btn_primary.xml btn_soft.xml card_bg.xml chip_bg.xml edit_bg.xml hero_bg.xml nav_bar_bg.xml nav_selected.xml $M/res/drawable/
