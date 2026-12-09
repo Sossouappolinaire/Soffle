@@ -288,6 +288,12 @@
                     android:text="✍️ Saisir un solfège chiffré (sans image)" />
 
                 <TextView
+                    android:id="@+id/btnLibrary"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="📂 Mes partitions enregistrées (hors ligne)" />
+
+                <TextView
                     android:id="@+id/tvImportStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -652,7 +658,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="3dp"
-                    android:text="Do, ré, mi, fa, sol, la, si sont envoyés une seule fois à Google, qui les prononce avec une vraie voix humaine. L’application les garde ensuite sur le téléphone et les chante sur toutes les notes, sans connexion. Utilise la voix « Synthèse vocale Google » du téléphone (aucune clé, gratuit)."
+                    android:text="Do, Ré, Mi, Fa, Sol, La, Si sont prononcés une seule fois par la voix « Synthèse vocale Google » du téléphone, avec les mêmes réglages que dans les cours. L’application les garde sur le téléphone et les enchaîne sur la mélodie, sans connexion (aucune clé, gratuit). Le téléchargement dure environ une à deux minutes (une seule fois). Si vous aviez déjà téléchargé l’ancienne voix, retéléchargez-la."
                     android:textColor="@color/text_muted"
                     android:textSize="13sp" />
 

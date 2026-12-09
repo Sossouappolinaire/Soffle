@@ -16,19 +16,25 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Récupère les 7 syllabes du solfège (do ré mi fa sol la si) prononcées par la voix humaine de Google
- * (moteur « Synthèse vocale Google » du téléphone, aucune clé nécessaire), une fois pour toutes, et les garde dans
- * le téléphone (files/gvoice/syl_m_do.wav …). SampleVoice les chante ensuite sur toutes les hauteurs (PSOLA).
+ * Récupère les syllabes du solfège (Do Ré Mi Fa Sol La Si) prononcées par la voix Google du téléphone
+ * (moteur « Synthèse vocale Google », français), une fois pour toutes, et les garde dans le téléphone
+ * (files/gvoice). Pour une prononciation propre, rien n'est déformé après coup : c'est le moteur Google lui-même
+ * qui prononce chaque syllabe à 5 hauteurs et 3 vitesses (normale = celle du cours, lente, très lente pour les
+ * notes longues). SampleVoice choisit ensuite la bonne version pour chaque note.
  */
 public final class GoogleVoice {
     private GoogleVoice() {}
 
     public static final String[] NAMES = {"do", "re", "mi", "fa", "sol", "la", "si"};
-    // texte envoyé à Google (avec accents) : « do », « ré », « mi », « fa », « sol », « la », « si »
-    private static final String[] TEXT = {"do", "ré", "mi", "fa", "sol", "la", "si"};
-    private static final int SR = 22050;
+    // texte envoyé à Google : exactement celui du cours (MainActivity.NOTE_DISPLAY)
+    private static final String[] TEXT = {"Do", "Ré", "Mi", "Fa", "Sol", "La", "Si"};
     private static final String GOOGLE_ENGINE = "com.google.android.tts";
 
+    /** Vitesses : 0 = celle du cours, 1 = lente, 2 = très lente (voyelle longue naturelle pour les notes tenues). */
+    public static final float[] RATES = {0.9f, 0.5f, 0.28f};
+    /** Hauteurs demandées au moteur, en demi-tons autour de la voix normale du cours (indice 2 = voix du cours). */
+    public static final int[] LEVEL_ST = {-8, -4, 0, 4, 8};
+    public static final int TOTAL = RATES.length * LEVEL_ST.length * NAMES.length;
 
     public interface Progress { void onStep(String message); }
 
@@ -39,14 +45,15 @@ public final class GoogleVoice {
         return d;
     }
 
-    public static File fileFor(Context ctx, String gender, int syl) {
-        return new File(dir(ctx), "syl_" + gender + "_" + NAMES[syl] + ".wav");
+    public static File variantFile(Context ctx, int speed, int level, int syl) {
+        return new File(dir(ctx), "v_s" + speed + "_p" + level + "_" + NAMES[syl] + ".wav");
     }
 
     public static boolean isInstalled(Context ctx) {
-        for (String g : new String[]{"m", "f"}) {
-            for (int i = 0; i < 7; i++) if (!fileFor(ctx, g, i).exists()) return false;
-        }
+        for (int sp = 0; sp < RATES.length; sp++)
+            for (int pi = 0; pi < LEVEL_ST.length; pi++)
+                for (int i = 0; i < NAMES.length; i++)
+                    if (!variantFile(ctx, sp, pi, i).exists()) return false;
         return true;
     }
 
@@ -56,7 +63,7 @@ public final class GoogleVoice {
             f.delete();
     }
 
-    /** Télécharge les 14 fichiers (7 syllabes × homme/femme). À appeler hors du thread principal. */
+    /** Télécharge toutes les syllabes (7 × 5 hauteurs × 3 vitesses). À appeler hors du thread principal. */
     public static void downloadAll(Context ctx, Progress p) throws Exception {
         // on écrit d'abord dans des fichiers temporaires : on ne remplace rien tant que tout n'est pas là
         File tmp = new File(ctx.getCacheDir(), "gvoice_new");
@@ -64,21 +71,19 @@ public final class GoogleVoice {
         tmp.mkdirs();
         try {
             engineAll(ctx, tmp, p);
-            File dst = dir(ctx);
-            for (String g : new String[]{"m", "f"}) {
-                for (int i = 0; i < 7; i++) {
-                    File from = new File(tmp, "syl_" + g + "_" + NAMES[i] + ".wav");
-                    File to = fileFor(ctx, g, i);
-                    if (!from.exists()) throw new IllegalStateException("syllabe manquante : " + from.getName());
-                    if (to.exists() && !to.delete()) throw new IllegalStateException("remplacement impossible");
-                    if (!from.renameTo(to)) {
-                        write(to, readFile(from));
-                        //noinspection ResultOfMethodCallIgnored
-                        from.delete();
+            remove(ctx);   // supprime aussi les fichiers des anciennes versions
+            for (int sp = 0; sp < RATES.length; sp++)
+                for (int pi = 0; pi < LEVEL_ST.length; pi++)
+                    for (int i = 0; i < NAMES.length; i++) {
+                        File from = new File(tmp, variantFile(ctx, sp, pi, i).getName());
+                        File to = variantFile(ctx, sp, pi, i);
+                        if (!from.exists()) throw new IllegalStateException("syllabe manquante : " + from.getName());
+                        if (!from.renameTo(to)) {
+                            write(to, readFile(from));
+                            //noinspection ResultOfMethodCallIgnored
+                            from.delete();
+                        }
                     }
-                }
-            }
-            if (dst == null) throw new IllegalStateException("dossier introuvable");
         } finally {
             File[] fs = tmp.listFiles();
             if (fs != null) for (File f : fs) //noinspection ResultOfMethodCallIgnored
@@ -106,16 +111,17 @@ public final class GoogleVoice {
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
                 throw new Exception("voix française Google absente : Réglages → Synthèse vocale → Google → installer le français.");
             }
-            tts.setSpeechRate(0.6f);   // lent : voyelle plus longue
-            for (String g : new String[]{"m", "f"}) {
-                // homme/femme : on joue sur la hauteur de la voix (PSOLA recale ensuite chaque note)
-                tts.setPitch(g.equals("m") ? 0.75f : 1.25f);
-                for (int i = 0; i < 7; i++) {
-                    if (p != null) p.onStep("Voix Google du téléphone : " + TEXT[i] + (g.equals("m") ? " (homme)" : " (femme)") + "…");
-                    File out = new File(outDir, "syl_" + g + "_" + NAMES[i] + ".wav");
-                    synthToFile(tts, TEXT[i], out);
-                    // le fichier du moteur peut avoir une autre fréquence : SampleVoice.readWav la ramène à 22 050 Hz
-                    if (!out.exists() || out.length() < 2000) throw new Exception("le moteur n'a rien produit pour « " + TEXT[i] + " ».");
+            int done = 0;
+            for (int sp = 0; sp < RATES.length; sp++) {
+                tts.setSpeechRate(RATES[sp]);
+                for (int pi = 0; pi < LEVEL_ST.length; pi++) {
+                    tts.setPitch((float) Math.pow(2.0, LEVEL_ST[pi] / 12.0));
+                    for (int i = 0; i < NAMES.length; i++) {
+                        if (p != null) p.onStep("Voix Google du téléphone : " + TEXT[i] + " (" + (++done) + "/" + TOTAL + ")…");
+                        File out = new File(outDir, variantFile(ctx, sp, pi, i).getName());
+                        synthToFile(tts, TEXT[i], out);
+                        if (!out.exists() || out.length() < 2000) throw new Exception("le moteur n'a rien produit pour « " + TEXT[i] + " ».");
+                    }
                 }
             }
         } finally {

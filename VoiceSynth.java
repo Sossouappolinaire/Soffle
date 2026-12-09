@@ -17,9 +17,9 @@ public final class VoiceSynth {
         return 440.0 * Math.pow(2.0, (midi - 69) / 12.0);
     }
 
-    /** Rend une voix en mono (flottants −1..1) avec la voix Google ; silence si elle n'est pas disponible. */
-    public static float[] renderVoice(List<ScoreModel.PNote> notes, boolean female, double beatSec, double totalBeats) {
-        float[] sampled = SampleVoice.render(notes, female, beatSec, totalBeats);
+    /** Rend une voix (0 Soprano, 1 Alto, 2 Ténor, 3 Basse) en mono (−1..1) avec la voix Google ; silence si indisponible. */
+    public static float[] renderVoice(List<ScoreModel.PNote> notes, int voiceIndex, double beatSec, double totalBeats) {
+        float[] sampled = SampleVoice.render(notes, voiceIndex, beatSec, totalBeats);
         if (sampled != null) return sampled;
         return new float[(int) Math.ceil((totalBeats * beatSec + 1.2) * SR)];
     }

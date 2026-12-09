@@ -9,26 +9,36 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.media.ExifInterface;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.Toast;
 import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Onglet « Import ». Deux types de partitions :
@@ -71,6 +81,10 @@ public final class ImportController {
     private final int[] octShift = new int[4];
     private int bpm = 90;
     private List<ScoreModel.Voice> voices = new ArrayList<>();
+    // sauvegarde hors ligne (dossier « solfège kouame »)
+    private String currentName;      // nom de la partition enregistrée en cours (null = pas encore enregistrée)
+    private String pickedLabel;      // nom proposé pour une nouvelle partition
+    private JSONObject pendingMeta;  // réglages à restaurer pendant le rechargement d'une partition enregistrée
 
     public ImportController(AppCompatActivity act) {
         this.act = act;
@@ -100,7 +114,16 @@ public final class ImportController {
         refreshLicense();
 
         act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
+        act.findViewById(R.id.btnLibrary).setOnClickListener(v -> showLibrary());
         act.findViewById(R.id.btnSolfaManual).setOnClickListener(v -> {
+            player.stop();
+            stopProgress(false);
+            currentName = null;
+            pickedLabel = null;
+            pendingMeta = null;
+            lastJpeg = null;
+            analysis = null;
+            ivPreview.setVisibility(View.GONE);
             solfaMode = true;
             showMode();
             setStatus("Saisissez ou collez le solfège de chaque voix, ou touchez « Exemple », puis lisez une voix.");
@@ -169,6 +192,25 @@ public final class ImportController {
 
     private void onImagePicked(Uri uri) {
         if (uri == null) return;
+        currentName = null;
+        pendingMeta = null;
+        pickedLabel = displayName(uri);
+        startImport(uri);
+    }
+
+    private String displayName(Uri uri) {
+        String n = null;
+        try (Cursor c = act.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) n = c.getString(0);
+        } catch (Throwable ignored) { }
+        if (n != null) {
+            int dot = n.lastIndexOf('.');
+            if (dot > 0) n = n.substring(0, dot);
+        }
+        return n;
+    }
+
+    private void startImport(Uri uri) {
         player.stop();
         stopProgress(false);
         setStatus("Analyse de la partition en cours…");
@@ -260,11 +302,18 @@ public final class ImportController {
             ivPreview.setVisibility(View.VISIBLE);
             ivPreview.setImageBitmap(base);
             refreshLabels();
+            if (pendingMeta != null) {
+                applyMetaSolfa();
+                setStatus("📂 « " + currentName + " » rechargée hors ligne. Touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+                pendingMeta = null;
+                return;
+            }
+            saveCurrent();
             if (LicenseManager.isActive(act)) {
-                setStatus("Aucune portée : partition en solfège chiffré. Lecture par l'IA…");
+                setStatus("Les portées n'ont pas pu être lues directement (photo courbée ou solfège chiffré). Lecture de la partition par l'IA…");
                 runAi();
             } else {
-                setStatus("Aucune portée : partition en solfège chiffré. Activez votre licence IA dans ⚙️ Paramètres (fichier clicence.kop), ou saisissez le texte de chaque voix.");
+                setStatus("Les portées de cette image n'ont pas pu être lues directement (photo courbée, solfège chiffré…). Activez votre licence IA dans ⚙️ Paramètres (fichier clicence.kop) : l'IA lit alors les partitions sur portées comme le solfège chiffré. Sinon, saisissez le texte de chaque voix.");
             }
             return;
         }
@@ -272,7 +321,15 @@ public final class ImportController {
         showMode();
         perSystem = ScoreOmr.guessPerSystem(an.staves.size());
         clefBase = ScoreModel.defaultClefs(an, perSystem);
+        boolean reloaded = pendingMeta != null;
+        if (reloaded) applyMetaStaff();
         rebuild();
+        if (reloaded) {
+            setStatus("📂 « " + currentName + " » rechargée hors ligne. " + tvStatus.getText());
+            pendingMeta = null;
+        } else {
+            saveCurrent();
+        }
     }
 
     // ------------------------------------------------------------ solfège chiffré : IA
@@ -309,6 +366,7 @@ public final class ImportController {
         voices = buildSolfa();
         int total = 0;
         for (ScoreModel.Voice v : voices) total += v.notes.size();
+        saveCurrent();
         setStatus("Lecture terminée : tonalité " + SolfaParser.TONIC_NAMES[tonicPc] + ", " + total
                 + " notes. L'IA peut se tromper sur l'écriture manuscrite : vérifiez le texte de chaque voix, corrigez-le si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
     }
@@ -358,6 +416,147 @@ public final class ImportController {
         String tilt = analysis.skewDeg != 0 ? String.format(" (image redressée de %.1f°)", -analysis.skewDeg) : "";
         setStatus(analysis.staves.size() + " portées détectées" + tilt + ", " + systems + " système(s), "
                 + total + " notes lues. Vérifiez les cercles colorés sur l'image, corrigez la clé ou l'armure si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+    }
+
+    // ------------------------------------------------------------ sauvegarde hors ligne (dossier « solfège kouame »)
+
+    private JSONObject buildMeta() throws Exception {
+        JSONObject m = new JSONObject();
+        m.put("mode", solfaMode ? "solfa" : "staff");
+        m.put("perSystem", perSystem);
+        JSONArray cl = new JSONArray();
+        for (int c : clefBase) cl.put(c);
+        m.put("clefBase", cl);
+        m.put("keySig", keySig);
+        m.put("tonicPc", tonicPc);
+        JSONArray oc = new JSONArray();
+        for (int o : octShift) oc.put(o);
+        m.put("octShift", oc);
+        m.put("bpm", bpm);
+        JSONArray tx = new JSONArray();
+        for (int i = 0; i < 4; i++) tx.put(etVoice[i].getText().toString());
+        m.put("voices", tx);
+        return m;
+    }
+
+    /** Enregistre la partition en cours dans « solfège kouame » (création au 1er appel, mise à jour ensuite). */
+    private void saveCurrent() {
+        boolean hasText = false;
+        for (int i = 0; i < 4; i++) if (etVoice[i].getText().toString().trim().length() > 0) hasText = true;
+        if (solfaMode ? (!hasText && lastJpeg == null) : (analysis == null || lastJpeg == null)) return;
+        final JSONObject meta;
+        try {
+            meta = buildMeta();
+        } catch (Exception e) {
+            return;
+        }
+        final boolean isNew = currentName == null;
+        if (isNew) {
+            String label = pickedLabel;
+            if (label == null || label.trim().isEmpty()) {
+                label = (solfaMode && lastJpeg == null ? "Solfège " : "Partition ")
+                        + new SimpleDateFormat("yyyy-MM-dd HH-mm", Locale.FRANCE).format(new Date());
+            }
+            currentName = ScoreStore.uniqueName(act, label);
+        }
+        final String name = currentName;
+        final byte[] jpeg = isNew ? lastJpeg : null;
+        exec.submit(() -> {
+            try {
+                ScoreStore.save(act, name, jpeg, meta, isNew);
+                if (isNew) ui.post(() -> Toast.makeText(act,
+                        "💾 Enregistrée dans le dossier « " + ScoreStore.FOLDER + " » : « " + name + " »",
+                        Toast.LENGTH_LONG).show());
+            } catch (Throwable t) {
+                ui.post(() -> Toast.makeText(act, "Enregistrement impossible : " + t.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void showLibrary() {
+        final List<String> names = ScoreStore.list(act);
+        if (names.isEmpty()) {
+            Toast.makeText(act, "Aucune partition enregistrée. Importez-en une : elle sera sauvegardée automatiquement.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setTitle("📂 " + ScoreStore.FOLDER + " (hors ligne)")
+                .setItems(names.toArray(new String[0]), (d, which) -> openSaved(names.get(which)))
+                .setNegativeButton("Fermer", null)
+                .create();
+        dlg.show();
+        dlg.getListView().setOnItemLongClickListener((parent, view, pos, id) -> {
+            final String n = names.get(pos);
+            new AlertDialog.Builder(act)
+                    .setTitle("Supprimer « " + n + " » ?")
+                    .setMessage("La copie de l'appli est supprimée (la copie dans Documents/" + ScoreStore.FOLDER + " reste).")
+                    .setPositiveButton("Supprimer", (d2, w) -> {
+                        ScoreStore.delete(act, n);
+                        if (n.equals(currentName)) currentName = null;
+                        dlg.dismiss();
+                        Toast.makeText(act, "Supprimée.", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Annuler", null)
+                    .show();
+            return true;
+        });
+    }
+
+    private void openSaved(String name) {
+        try {
+            JSONObject meta = ScoreStore.loadMeta(act, name);
+            player.stop();
+            stopProgress(false);
+            currentName = name;
+            pickedLabel = name;
+            pendingMeta = meta;
+            File img = ScoreStore.image(act, name);
+            if (img != null) {
+                startImport(Uri.fromFile(img));
+            } else {
+                // solfège saisi sans image
+                lastJpeg = null;
+                analysis = null;
+                ivPreview.setVisibility(View.GONE);
+                solfaMode = true;
+                showMode();
+                applyMetaSolfa();
+                pendingMeta = null;
+                setStatus("📂 « " + name + " » rechargée hors ligne. Touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+            }
+        } catch (Throwable t) {
+            pendingMeta = null;
+            setStatus("Impossible de rouvrir « " + name + " » : " + t.getMessage());
+        }
+    }
+
+    private void applyMetaSolfa() {
+        try {
+            JSONArray tx = pendingMeta.optJSONArray("voices");
+            for (int i = 0; i < 4; i++) etVoice[i].setText(tx != null && i < tx.length() ? tx.optString(i, "") : "");
+            tonicPc = Math.floorMod(pendingMeta.optInt("tonicPc", 0), 12);
+            JSONArray oc = pendingMeta.optJSONArray("octShift");
+            for (int i = 0; i < 4; i++) octShift[i] = oc != null && i < oc.length() ? Math.max(-1, Math.min(1, oc.optInt(i, 0))) : 0;
+            bpm = Math.max(50, Math.min(160, pendingMeta.optInt("bpm", bpm)));
+        } catch (Throwable ignored) { }
+        refreshLabels();
+        voices = buildSolfa();
+    }
+
+    private void applyMetaStaff() {
+        try {
+            int ps = pendingMeta.optInt("perSystem", perSystem);
+            if (validLayouts().contains(ps)) {
+                perSystem = ps;
+                clefBase = ScoreModel.defaultClefs(analysis, perSystem);
+            }
+            JSONArray cl = pendingMeta.optJSONArray("clefBase");
+            if (cl != null && cl.length() == perSystem) {
+                for (int i = 0; i < perSystem; i++) clefBase[i] = cl.optInt(i, clefBase[i]);
+            }
+            keySig = pendingMeta.optInt("keySig", keySig);
+            bpm = Math.max(50, Math.min(160, pendingMeta.optInt("bpm", bpm)));
+        } catch (Throwable ignored) { }
     }
 
     // ------------------------------------------------------------ réglages et affichage
@@ -464,6 +663,7 @@ public final class ImportController {
     /** Boutons « Lire Soprano / Alto / Ténor / Basse » et « Lire les 4 voix ». */
     private void readVoices(int[] which) {
         if (solfaMode) voices = buildSolfa();
+        saveCurrent();   // garde les corrections faites au texte, à l'armure, aux clés, au tempo
         List<Integer> ok = new ArrayList<>();
         for (int v : which) {
             if (v < voices.size() && voices.get(v).present) ok.add(v);
@@ -501,14 +701,14 @@ public final class ImportController {
                 List<Float> gains = new ArrayList<>();
                 for (int v : which) {
                     ScoreModel.Voice voice = snap.get(v);
-                    bufs.add(VoiceSynth.renderVoice(voice.notes, voice.female, beatSec, total));
+                    bufs.add(VoiceSynth.renderVoice(voice.notes, v, beatSec, total));
                     gains.add(VOICE_GAIN[v]);
                 }
                 short[] pcm = VoiceSynth.mixToPcm(bufs, gains);
                 final String msg;
                 if (which.length == 1) {
                     ScoreModel.Voice vv = snap.get(which[0]);
-                    msg = "Lecture : " + vv.name + (vv.female ? " (voix féminine)" : " (voix masculine)");
+                    msg = "Lecture : " + vv.name + " (voix Google du cours)";
                 } else {
                     msg = "Lecture des " + which.length + " voix ensemble";
                 }

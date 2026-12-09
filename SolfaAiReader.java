@@ -12,8 +12,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Lecture d'une partition en solfège chiffré (écrite à la main ou imprimée, sans portée)
- * par une IA de vision. Clé « sk-ant-… » : API Anthropic (Claude) ; sinon API Groq.
+ * Lecture d'une partition par une IA de vision : solfège chiffré (écrit à la main ou imprimé) ou partition sur portées
+ * (photo, scan, lignes courbées) — dans les deux cas le résultat est du solfège chiffré, une ligne par voix. Clé « sk-ant-… » : API Anthropic (Claude) ; sinon API Groq.
  */
 public final class SolfaAiReader {
     private SolfaAiReader() {}
@@ -27,18 +27,27 @@ public final class SolfaAiReader {
     }
 
     private static final String PROMPT =
-            "Tu lis une partition chorale en SOLFÈGE CHIFFRÉ (tonic sol-fa), souvent écrite à la main, "
-            + "avec 4 voix par système : S (soprano), A (alto), T (ténor), B (basse). "
-            + "Notation : les notes sont d r m f s l t (do ré mi fa sol la si) ; une apostrophe après la lettre "
-            + "(d') = octave au-dessus ; une virgule après la lettre (s,) = octave en dessous ; "
-            + "le signe : sépare les temps ; le tiret - prolonge la note précédente ; un temps vide = silence ; "
-            + "les traits verticaux entre les cases sont les barres de mesure. "
-            + "Attention : à la main, la lettre r ressemble parfois à z ou 2, et l à un 1 ; la tonalité est écrite "
-            + "près du titre (par exemple « do = Do »). "
-            + "Recopie TOUTES les mesures, système après système, de gauche à droite et de haut en bas, "
-            + "en ignorant les paroles. Pour chaque voix, donne UNE seule ligne contenant toutes ses mesures "
-            + "dans l'ordre, séparées par le caractère |, en gardant exactement les : et les - . "
-            + "Si une voix est vide dans une mesure, laisse cette mesure vide pour cette voix (garde le |). "
+            "Tu lis une partition chorale à 4 voix : S (soprano), A (alto), T (ténor), B (basse). Elle est de l'un de ces deux types, "
+            + "souvent photographiée ou scannée (lignes parfois courbées, texte penché, marges vides, paroles sous les notes). "
+            + "TYPE 1 - SOLFÈGE CHIFFRÉ (tonic sol-fa), parfois écrit à la main : les notes sont d r m f s l t ; "
+            + "une apostrophe (d') = octave au-dessus, une virgule (s,) = octave en dessous ; ':' sépare les temps ; "
+            + "'-' prolonge la note précédente ; un temps vide = silence ; les traits verticaux sont les barres de mesure. "
+            + "À la main, r ressemble parfois à z ou 2, et l à 1. "
+            + "TYPE 2 - PARTITION SUR PORTÉES (clés de sol et de fa, notes sur 5 lignes). Sur deux portées reliées par une accolade, "
+            + "la portée du haut porte S (hampes vers le haut) et A (hampes vers le bas), celle du bas porte T (hampes vers le haut) "
+            + "et B (hampes vers le bas) ; avec 4 portées, une portée par voix. Lis chaque note avec soin (ligne ou interligne, clé, "
+            + "armure, dièses et bémols accidentels) puis CONVERTIS-LA en solfège chiffré RELATIF à la tonique de l'armure "
+            + "(majeur : do = tonique ; d r m f s l t = les 7 degrés ; di/ri/fi… ne sont pas utilisés : écris la note altérée "
+            + "avec # ou b après la lettre, par exemple f#). Octave : une lettre sans marque est dans l'octave du milieu pour S et A "
+            + "(la tonique la plus proche du do central) et une octave plus bas pour T et B ; ajoute ' ou , si la note sort de cette octave. "
+            + "RYTHME (les deux types) : un temps = une noire. Écris un temps par case séparée par ':'. Noire = 1 case ; "
+            + "blanche = la note puis '-' dans la case suivante ; ronde = la note puis 3 cases '-' ; deux croches dans un temps = collées "
+            + "dans la même case (dr) ; pause = case vide. Une mesure = les temps entre deux barres. "
+            + "Exemple : d:r:m:- | f:s:l:t | d':-:-:- . "
+            + "Recopie TOUTES les mesures, système après système, de gauche à droite et de haut en bas, en ignorant les paroles et "
+            + "les indications (rit., refrain, numéro de page, titre). Pour chaque voix, donne UNE seule ligne contenant toutes ses mesures "
+            + "dans l'ordre, séparées par |. Si une voix est vide dans une mesure, laisse cette mesure vide pour elle (garde le |). "
+            + "La tonalité (armure ou « do = … ») se donne par le nom de la tonique majeure : Do, Sol, Ré, La, Mi, Si, Fa, Si♭, Mi♭, La♭… "
             + "Réponds UNIQUEMENT avec un objet JSON, sans texte autour et sans balises : "
             + "{\"tonalite\":\"Do\",\"S\":\"...\",\"A\":\"...\",\"T\":\"...\",\"B\":\"...\"}";
 
@@ -73,7 +82,7 @@ public final class SolfaAiReader {
         JSONObject msg = new JSONObject().put("role", "user").put("content", new JSONArray().put(img).put(txt));
         JSONObject body = new JSONObject()
                 .put("model", model.isEmpty() ? DEFAULT_CLAUDE_MODEL : model)
-                .put("max_tokens", 4000)
+                .put("max_tokens", 8000)
                 .put("messages", new JSONArray().put(msg));
         String resp = post("https://api.anthropic.com/v1/messages", body.toString(),
                 new String[][]{{"x-api-key", key}, {"anthropic-version", "2023-06-01"}});

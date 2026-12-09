@@ -52,6 +52,7 @@ public class MainActivity extends AppCompatActivity {
     private List<Integer> activeSongNotes = songSoprano;
     private double activeOctaveMultiplier = 1.0;
     private boolean activeFemale = true;
+    private int activeVoiceIndex = 0;
     private final ScorePlayer songPlayer = new ScorePlayer();
 
     private SpeechRecognizer speechRecognizer;
@@ -249,7 +250,7 @@ public class MainActivity extends AppCompatActivity {
     /** Chante la mélodie du pupitre choisi (voix féminine pour soprano/alto, masculine pour ténor/basse). */
     private void playSongWithVoice() {
         final List<Integer> notes = new ArrayList<>(activeSongNotes);
-        final boolean female = activeFemale;
+        final int voiceIndex = activeVoiceIndex;
         final int shift = activeOctaveMultiplier < 1.0 ? -12 : 0;
         songPlayer.stop();
         if (!SampleVoice.available()) {
@@ -269,7 +270,7 @@ public class MainActivity extends AppCompatActivity {
             }
             double beatSec = 0.55;
             List<float[]> bufs = new ArrayList<>();
-            bufs.add(VoiceSynth.renderVoice(list, female, beatSec, notes.size()));
+            bufs.add(VoiceSynth.renderVoice(list, voiceIndex, beatSec, notes.size()));
             short[] pcm = VoiceSynth.mixToPcm(bufs, Arrays.asList(1f));
             runOnUiThread(() -> songPlayer.play(pcm, VoiceSynth.SR));
         }).start();
@@ -279,24 +280,28 @@ public class MainActivity extends AppCompatActivity {
         activeFemale = checkedId == R.id.rbSoprano || checkedId == R.id.rbAlto;
         if (checkedId == R.id.rbSoprano) {
             activeSongNotes = songSoprano;
+            activeVoiceIndex = 0;
             activeOctaveMultiplier = 1.0;
             tvStaffHeader.setText("Partition : Pupitre SOPRANO (Clé de Sol)");
             currentClef = "𝄞";
             staffView.setNotes(activeSongNotes, false, currentClef);
         } else if (checkedId == R.id.rbAlto) {
             activeSongNotes = songAlto;
+            activeVoiceIndex = 1;
             activeOctaveMultiplier = 1.0;
             tvStaffHeader.setText("Partition : Pupitre ALTO (Clé de Sol)");
             currentClef = "𝄞";
             staffView.setNotes(activeSongNotes, false, currentClef);
         } else if (checkedId == R.id.rbTenor) {
             activeSongNotes = songTenor;
+            activeVoiceIndex = 2;
             activeOctaveMultiplier = 0.5;
             tvStaffHeader.setText("Partition : Pupitre TÉNOR (Clé de Sol octaviée)");
             currentClef = "𝄞";
             staffView.setNotes(activeSongNotes, false, currentClef);
         } else if (checkedId == R.id.rbBasse) {
             activeSongNotes = songBasse;
+            activeVoiceIndex = 3;
             activeOctaveMultiplier = 0.5;
             tvStaffHeader.setText("Partition : Pupitre BASSE (Clé de Fa)");
             currentClef = "𝄢";

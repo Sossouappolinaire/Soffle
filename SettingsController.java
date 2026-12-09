@@ -68,7 +68,7 @@ public class SettingsController {
         boolean has = GoogleVoice.isInstalled(act);
         tvGVoice.setTextColor(act.getResources().getColor(has ? R.color.success_green : R.color.text_dark));
         tvGVoice.setText(has
-                ? "Voix Google installée ✅ (chant hors ligne)"
+                ? "Voix Google installée ✅ (lecture hors ligne)"
                 : "Voix Google : pas encore téléchargée.");
         btnGVoiceRemove.setVisibility(has ? android.view.View.VISIBLE : android.view.View.GONE);
     }

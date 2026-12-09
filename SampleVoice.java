@@ -17,27 +17,36 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Voix chantée à partir des syllabes (do, ré, mi, fa, sol, la, si) prononcées par la voix Google du téléphone
- * (moteur « Synthèse vocale Google », français), enregistrées par GoogleVoice : syl_f_*.wav (voix de femme)
- * et syl_m_*.wav (voix d'homme). C'est la seule source de voix de l'appli. Pour chaque note, l'appli :
- *   1. joue la consonne d'attaque telle quelle (d, m, f, s…),
- *   2. change la hauteur et l'étire / la raccourcit sur la voyelle avec la méthode PSOLA
- *      (le timbre de la voix est conservé, seule la hauteur change),
- *   3. joue la fin naturelle du son si la note est assez longue.
- * Tout se fait hors ligne. Tant que la voix Google n'est pas téléchargée (⚙️ Paramètres), rien n'est chanté.
+ * Lecture mélodique avec la voix Google du téléphone (moteur « Synthèse vocale Google », français).
+ *
+ * Pour que la prononciation reste claire et sans bruit, la voix n'est JAMAIS déformée (ni étirée ni transposée
+ * par traitement du signal) : GoogleVoice a fait prononcer chaque syllabe par le moteur Google lui-même à
+ * 5 hauteurs et 3 vitesses. Pour chaque note, l'appli :
+ *   1. choisit la hauteur Google la plus proche de la note (le pupitre est ramené par octaves entières près de la
+ *      voix naturelle : l'harmonie est conservée) et corrige le petit écart restant (±3 demi-tons au plus) ;
+ *   2. choisit la vitesse selon la durée de la note : normale (celle du cours) pour une note courte, lente ou très
+ *      lente pour une note tenue, ce qui allonge naturellement la voyelle ;
+ *   3. joue la syllabe entière « Do », « Ré »… avec sa consonne, au bon moment, puis se tait.
+ * Une note répétée redit la syllabe. Tout se fait hors ligne.
  */
 public final class SampleVoice {
     private SampleVoice() {}
 
-    private static final String[] NAMES = {"do", "re", "mi", "fa", "sol", "la", "si"};
     private static final int SR = 22050;
     private static final double TARGET_RMS = 0.22;
 
-    /** Une syllabe enregistrée et son analyse. */
+    /** Une syllabe prononcée par le moteur Google, nettoyée (silences retirés) et normalisée. */
+    static final class Clip {
+        float[] x;      // signal 22050 Hz mono
+        double f0;      // hauteur de la voix (Hz), mesurée sur la version à vitesse normale
+        int lead;       // durée de la consonne avant la voyelle (échantillons)
+    }
+
+    /** Résultat de l'analyse d'une syllabe (hauteur et début de la voyelle). */
     static final class Sample {
         float[] x;          // signal (22050 Hz, mono)
         int vs, ve;         // zone voisée (la voyelle) : [vs, ve]
-        int c0, c1;         // cœur stable de la voyelle (celui qu'on étire)
+        int c0, c1;         // cœur stable de la voyelle
         int[] marks;        // marques de hauteur (une par période) dans [vs, ve]
         double[] periods;   // période locale (en échantillons) à chaque marque
         double f0;          // hauteur médiane de l'enregistrement
@@ -45,54 +54,99 @@ public final class SampleVoice {
         boolean ok;
     }
 
-    private static Sample[] male;
-    private static Sample[] female;
+    /** [vitesse][hauteur][syllabe] */
+    private static Clip[][][] clips;
 
     // ---------------------------------------------------------------- chargement
 
     /** À appeler une fois au démarrage (MainActivity.onCreate). Sans effet si les fichiers sont absents. */
     public static synchronized void init(Context ctx) {
-        if (male != null || female != null) return;
+        if (clips != null) return;
         try {
-            male = loadSet(ctx, "m");
-            female = loadSet(ctx, "f");
+            clips = loadAll(ctx);
         } catch (Throwable t) {
-            male = null;
-            female = null;
+            clips = null;
         }
     }
 
     /** Recharge les syllabes (après le téléchargement ou le retrait de la voix Google). À appeler hors du thread principal. */
     public static synchronized void reload(Context ctx) {
-        male = null;
-        female = null;
+        clips = null;
         init(ctx);
     }
 
     public static boolean available() {
-        return male != null || female != null;
+        return clips != null;
     }
 
-    private static Sample[] loadSet(Context ctx, String g) {
-        Sample[] set = new Sample[7];
-        for (int i = 0; i < 7; i++) {
-            // uniquement les syllabes de la voix Google téléchargées (files/gvoice)
-            File gf = GoogleVoice.fileFor(ctx, g, i);
-            InputStream src = null;
-            try {
-                if (!gf.exists()) return null;
-                src = new java.io.FileInputStream(gf);
-                float[] x = decodeAudio(ctx, readAll(src));
-                Sample s = analyze(x);
-                if (!s.ok) return null;
-                set[i] = s;
-            } catch (Throwable t) {
-                return null;
-            } finally {
-                try { if (src != null) src.close(); } catch (Throwable ignored) { }
+    private static Clip[][][] loadAll(Context ctx) throws Exception {
+        int ns = GoogleVoice.RATES.length, np = GoogleVoice.LEVEL_ST.length, nl = GoogleVoice.NAMES.length;
+        Clip[][][] out = new Clip[ns][np][nl];
+        for (int sp = 0; sp < ns; sp++) {
+            for (int pi = 0; pi < np; pi++) {
+                for (int i = 0; i < nl; i++) {
+                    File f = GoogleVoice.variantFile(ctx, sp, pi, i);
+                    if (!f.exists()) return null;
+                    InputStream src = new java.io.FileInputStream(f);
+                    try {
+                        float[] x = decodeAudio(ctx, readAll(src));
+                        out[sp][pi][i] = makeClip(x, sp == 0, GoogleVoice.LEVEL_ST[pi]);
+                    } finally {
+                        try { src.close(); } catch (Throwable ignored) { }
+                    }
+                }
             }
         }
-        return set;
+        // les versions lentes reprennent la hauteur et la consonne de la version normale du même niveau
+        for (int sp = 1; sp < ns; sp++)
+            for (int pi = 0; pi < np; pi++)
+                for (int i = 0; i < nl; i++) {
+                    out[sp][pi][i].f0 = out[0][pi][i].f0;
+                    out[sp][pi][i].lead = out[0][pi][i].lead;
+                }
+        return out;
+    }
+
+    /** Retire les silences autour de la syllabe, normalise le volume et mesure la hauteur (version normale). */
+    static Clip makeClip(float[] x0, boolean measure, int levelSt) {
+        int win = SR / 200;   // 5 ms
+        int nw = x0.length / win;
+        double[] r = new double[Math.max(1, nw)];
+        double mx = 1e-9;
+        for (int w = 0; w < nw; w++) {
+            double e = 0;
+            for (int i = 0; i < win; i++) { double v = x0[w * win + i]; e += v * v; }
+            r[w] = Math.sqrt(e / win);
+            mx = Math.max(mx, r[w]);
+        }
+        int first = 0, last = Math.max(0, nw - 1);
+        while (first < nw - 1 && r[first] < 0.04 * mx) first++;
+        while (last > first && r[last] < 0.03 * mx) last--;
+        int from = Math.max(0, first * win - SR / 400);
+        int to = Math.min(x0.length, (last + 1) * win + SR / 100);
+        if (to - from < SR / 20) { from = 0; to = x0.length; }
+        float[] x = Arrays.copyOfRange(x0, from, to);
+        // volume : même niveau pour toutes les syllabes, sans écrêtage
+        double e = 0;
+        float pk = 1e-6f;
+        for (float v : x) { e += v * v; pk = Math.max(pk, Math.abs(v)); }
+        double rms = Math.sqrt(e / Math.max(1, x.length)) + 1e-9;
+        double g = Math.min(TARGET_RMS / rms, 0.9 / pk);
+        for (int i = 0; i < x.length; i++) x[i] = (float) (x[i] * g);
+        Clip c = new Clip();
+        c.x = x;
+        c.f0 = 190 * Math.pow(2.0, levelSt / 12.0);   // valeur de secours si la mesure échoue
+        c.lead = 0;
+        if (measure) {
+            try {
+                Sample s = analyze(x);
+                if (s.ok) {
+                    c.f0 = s.f0;
+                    c.lead = Math.max(0, s.vs);
+                }
+            } catch (Throwable ignored) { }
+        }
+        return c;
     }
 
     /** WAV lu directement ; tout autre format (m4a/AAC, AMR, 3gpp, ogg…) est décodé par Android (MediaCodec). */
@@ -409,142 +463,107 @@ public final class SampleVoice {
         return y;
     }
 
-    // ---------------------------------------------------------------- synthèse
+    // ---------------------------------------------------------------- lecture de la mélodie
 
-    /** Ajoute une note dans out (et wsum, la somme des fenêtres, pour normaliser). */
-    static void renderNote(float[] out, int startBeat, Sample s, double f0Target, int noteLen, double shift) {
-        int A = s.vs;                                   // consonne d'attaque (non voisée)
-        int T = Math.max(0, s.x.length - s.ve);         // fin naturelle
-        int lead = (int) (A * 0.7);                     // la consonne tombe avant le temps
-        int begin = startBeat - lead;
-        int avail = noteLen + lead;                     // durée totale à remplir à partir de « begin »
-        int minV = (int) (0.12 * SR);
-        int tail = T;
-        if (avail - A - tail < minV) tail = 0;
-        int Dv = Math.max(minV, avail - A - tail);
-        float g = s.gain;
+    /** Décalage (demi-tons) du centre de chaque pupitre par rapport à la hauteur naturelle de la voix : S, A, T, B. */
+    private static final double[] CENTER = {4, 0, -3, -6};
+    /** Écart maximal souhaité (demi-tons) entre une note et la hauteur naturelle de la voix. */
+    private static final double MAX_ST = 11;
 
-        // 1) consonne telle quelle (avec une courte entrée en fondu)
-        int fi = (int) (0.004 * SR), fo = (int) (0.010 * SR);
-        for (int i = 0; i < A; i++) {
-            int o = begin + i;
-            if (o < 0 || o >= out.length) continue;
-            double env = Math.min(1.0, i / (double) fi) * Math.min(1.0, (A - i) / (double) fo);
-            out[o] += (float) (s.x[i] * g * env);
-        }
-
-        // 2) voyelle : PSOLA
-        int base = begin + A;
-        int len = s.ve - s.vs;
-        int head = s.c0 - s.vs, tl = s.ve - s.c1, core = Math.max(1, s.c1 - s.c0);
-        double ts = 0;
-        float[] buf = new float[Dv + 4 * SR / 50 + 64];
-        float[] ws = new float[buf.length];
-        int pad = SR / 100;                              // marge à gauche pour les fenêtres
-        while (ts < Dv) {
-            // hauteur cible avec léger vibrato, qui s'installe après 0,25 s
-            double tsec = ts / SR;
-            double vib = 1.0 + 0.006 * Math.min(1.0, Math.max(0, (tsec - 0.2) / 0.3)) * Math.sin(2 * Math.PI * 5.3 * tsec);
-            double Ts = SR / (f0Target * vib);
-
-            // temps d'analyse correspondant
-            double tau;
-            if (Dv <= head + tl) {
-                tau = s.vs + ts * len / (double) Dv;
-            } else if (ts < head) {
-                tau = s.vs + ts;
-            } else if (ts > Dv - tl) {
-                tau = s.c1 + (ts - (Dv - tl));
-            } else {
-                double u = (ts - head) % (2.0 * core);
-                tau = s.c0 + (u < core ? u : 2.0 * core - u);
-            }
-            // marque d'analyse la plus proche
-            int k = nearestMark(s.marks, tau);
-            double Ta = s.periods[k];
-            double Wo = Ta;
-            if (Ts > 1.9 * Ta) Wo = Ts * 0.55;           // on baisse beaucoup la hauteur : fenêtre plus large
-            int W = (int) Math.ceil(Wo);
-            int centre = (int) Math.round(ts) + pad;
-            for (int u = -W; u <= W; u++) {
-                int o = centre + u;
-                if (o < 0 || o >= buf.length) continue;
-                double pos = s.marks[k] + u * shift;
-                int p0 = (int) Math.floor(pos);
-                if (p0 < 0 || p0 + 1 >= s.x.length) continue;
-                double fr = pos - p0;
-                double val = s.x[p0] + (s.x[p0 + 1] - s.x[p0]) * fr;
-                double win = 0.5 + 0.5 * Math.cos(Math.PI * u / (double) W);
-                buf[o] += (float) (val * win);
-                ws[o] += (float) win;
-            }
-            ts += Ts;
-        }
-        // normalisation par la somme des fenêtres + enveloppe
-        int rel = Math.min(Dv, (int) (0.05 * SR));
-        int atk = (int) (0.006 * SR);
-        for (int i = 0; i < Dv; i++) {
-            int o = base + i;
-            if (o < 0 || o >= out.length) continue;
-            double w = Math.max(ws[i + pad], 0.35);
-            double env = Math.min(1.0, i / (double) Math.max(1, atk));
-            if (tail == 0) env *= Math.min(1.0, (Dv - i) / (double) Math.max(1, rel));
-            out[o] += (float) (buf[i + pad] / w * g * env);
-        }
-
-        // 3) fin naturelle du son
-        if (tail > 0) {
-            int tb = base + Dv;
-            int cf = (int) (0.01 * SR);
-            for (int i = 0; i < tail; i++) {
-                int o = tb + i;
-                if (o < 0 || o >= out.length) continue;
-                double env = Math.min(1.0, i / (double) cf) * Math.min(1.0, (tail - i) / (double) (0.02 * SR));
-                out[o] += (float) (s.x[s.ve + i] * g * env);
-            }
-        }
+    /** Valeur de x à la position fractionnaire pos (interpolation cubique : pas de souffle ajouté). */
+    private static float cubic(float[] x, double pos) {
+        int i = (int) Math.floor(pos);
+        double t = pos - i;
+        double p0 = x[Math.max(0, Math.min(x.length - 1, i - 1))], p1 = x[Math.max(0, Math.min(x.length - 1, i))];
+        double p2 = x[Math.max(0, Math.min(x.length - 1, i + 1))], p3 = x[Math.max(0, Math.min(x.length - 1, i + 2))];
+        return (float) (p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))));
     }
 
-    private static int nearestMark(int[] marks, double tau) {
-        int lo = 0, hi = marks.length - 1;
-        while (lo < hi) {
-            int mid = (lo + hi) >>> 1;
-            if (marks[mid] < tau) lo = mid + 1; else hi = mid;
-        }
-        if (lo > 0 && Math.abs(marks[lo - 1] - tau) <= Math.abs(marks[lo] - tau)) lo--;
-        return lo;
-    }
-
-    /** Rend une voix complète. Renvoie null si aucun enregistrement n'est disponible (on garde alors la synthèse). */
-    public static float[] render(List<ScoreModel.PNote> notes, boolean wantFemale, double beatSec, double totalBeats) {
-        Sample[] set;
-        double shift = 1.0;
-        if (wantFemale) {
-            if (female != null) set = female;
-            else if (male != null) { set = male; shift = 1.17; }
-            else return null;
-        } else {
-            if (male != null) set = male;
-            else if (female != null) { set = female; shift = 0.86; }
-            else return null;
-        }
+    /**
+     * Rend une voix complète (voiceIndex : 0 = Soprano, 1 = Alto, 2 = Ténor, 3 = Basse).
+     * Renvoie null si la voix Google n'est pas téléchargée.
+     */
+    public static float[] render(List<ScoreModel.PNote> notes, int voiceIndex, double beatSec, double totalBeats) {
+        Clip[][][] cl = clips;
+        if (cl == null) return null;
         int total = (int) Math.ceil((totalBeats * beatSec + 1.2) * SR);
         float[] out = new float[total];
+        if (notes.isEmpty()) return out;
+        int np = GoogleVoice.LEVEL_ST.length;
+        int mid = GoogleVoice.LEVEL_ST.length / 2;
+
+        // hauteur naturelle de la voix du cours (médiane des 7 syllabes), en MIDI
+        double[] fs = new double[7];
+        for (int i = 0; i < 7; i++) fs[i] = cl[0][mid][i].f0;
+        Arrays.sort(fs);
+        double f0n = fs[3];
+        double ref = 69 + 12 * Math.log(f0n / 440.0) / Math.log(2);
+
+        // octaves entières à retirer/ajouter pour que le pupitre tombe près de sa zone, autour de la voix naturelle,
+        // sans qu'aucune note ne sorte trop de la zone naturelle
+        int[] ms = new int[notes.size()];
+        for (int i = 0; i < ms.length; i++) ms[i] = notes.get(i).midi;
+        Arrays.sort(ms);
+        double med = ms[ms.length / 2];
+        double center = CENTER[Math.max(0, Math.min(3, voiceIndex))];
+        int k0 = (int) Math.round((center - (med - ref)) / 12.0);
+        int k = k0;
+        double bestCost = Double.MAX_VALUE;
+        for (int kk = k0 - 1; kk <= k0 + 1; kk++) {
+            double cost = 0.1 * Math.pow(med - ref + 12.0 * kk - center, 2);
+            for (int m : ms) {
+                double over = Math.abs(m - ref + 12.0 * kk) - MAX_ST;
+                if (over > 0) cost += over * over;
+            }
+            if (cost < bestCost) { bestCost = cost; k = kk; }
+        }
+
         for (ScoreModel.PNote pn : notes) {
             int syl = pn.syl >= 0 && pn.syl < 7 ? pn.syl : 3;
-            double f0 = VoiceSynth.midiToHz(pn.midi);
+            double st = (pn.midi - ref) + 12.0 * k;
+            st = Math.max(-MAX_ST - 3, Math.min(MAX_ST + 3, st));
             int start = (int) Math.round(pn.start * beatSec * SR);
-            int len = (int) Math.round(pn.dur * beatSec * SR) - (int) (0.03 * SR);
-            len = Math.max(len, (int) (0.14 * SR));
+            int noteLen = Math.max((int) Math.round(pn.dur * beatSec * SR) - (int) (0.03 * SR), (int) (0.14 * SR));
             if (start >= total) continue;
-            renderNote(out, start, set[syl], f0, len, shift);
+
+            // 1) hauteur Google la plus proche, puis petite correction (jamais plus de ±3 demi-tons)
+            int pi = 0;
+            double bestD = 1e9, bestSt = 0;
+            for (int j = 0; j < np; j++) {
+                double actual = 12 * Math.log(cl[0][j][syl].f0 / f0n) / Math.log(2);
+                double d = Math.abs(actual - st);
+                if (d < bestD) { bestD = d; pi = j; bestSt = actual; }
+            }
+            double resid = Math.max(-3, Math.min(3, st - bestSt));
+            double ratio = Math.pow(2.0, resid / 12.0);
+
+            // 2) vitesse : la plus rapide dont la durée suffit à remplir la note
+            int sp = 0;
+            while (sp < cl.length - 1 && cl[sp][pi][syl].x.length / ratio < 0.85 * noteLen) sp++;
+            Clip c = cl[sp][pi][syl];
+
+            // 3) on joue la syllabe entière, la consonne un peu avant le temps ; coupée proprement si la note est plus courte
+            int lead = (int) (0.7 * c.lead / ratio);
+            int begin = start - lead;
+            int avail = noteLen + lead;
+            int n = (int) Math.min(c.x.length / ratio, avail + 0.03 * SR);
+            int fi = (int) (0.003 * SR);
+            boolean cut = c.x.length / ratio > avail + 0.03 * SR;
+            int fo = (int) ((cut ? 0.02 : 0.008) * SR);
+            for (int i = 0; i < n; i++) {
+                int o = begin + i;
+                if (o < 0 || o >= total) continue;
+                double pos = i * ratio;
+                if (pos >= c.x.length - 1) break;
+                double env = Math.min(1.0, i / (double) fi) * Math.min(1.0, (n - i) / (double) fo);
+                out[o] += (float) (cubic(c.x, pos) * env);
+            }
         }
         return out;
     }
 
     /** Pour les tests hors Android : fixe les jeux de syllabes. */
-    static void setForTest(Sample[] m, Sample[] f) {
-        male = m;
-        female = f;
+    static void setForTest(Clip[][][] c) {
+        clips = c;
     }
 }
