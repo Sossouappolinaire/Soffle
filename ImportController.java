@@ -1,0 +1,505 @@
+package com.solfege.master;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.media.ExifInterface;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Onglet « Import ». Deux types de partitions :
+ * - avec portée (toutes clés) : lecture optique hors ligne ;
+ * - en solfège chiffré (d r m f s l t), même manuscrit : lecture par IA de vision + texte modifiable.
+ * Les 4 voix sont chantées : voix féminine pour soprano et alto, masculine pour ténor et basse.
+ */
+public final class ImportController {
+    private static final int MAX_SIDE = 2000;
+    private static final int MIN_SIDE = 1400;
+    private static final int[] VOICE_COLORS = {0xFFD64545, 0xFFE08A1E, 0xFF2F5FD0, 0xFF2E8B57};
+    private static final float[] VOICE_GAIN = {0.9f, 0.9f, 1.0f, 1.1f};
+    private static final String[] VOICE_KEYS = {"S", "A", "T", "B"};
+
+    private final AppCompatActivity act;
+    private final ExecutorService exec = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ScorePlayer player = new ScorePlayer();
+    private final SharedPreferences prefs;
+    private final ActivityResultLauncher<String> picker;
+
+    private final TextView tvStatus, btnLayout, btnKey, tvTempo, btnTonic;
+    private final ImageView ivPreview;
+    private final LinearLayout voicesContainer;
+    private final View layoutStaffControls, layoutSolfa;
+    private final EditText etApiKey, etModel;
+    private final EditText[] etVoice = new EditText[4];
+    private final TextView[] btnOct = new TextView[4];
+
+    private ScoreOmr.Analysis analysis;
+    private Bitmap baseBitmap, overlayBitmap;
+    private byte[] lastJpeg;
+    private boolean solfaMode = false;
+    private int perSystem = 4;
+    private int[] clefBase = {ScoreOmr.CLEF_G2, ScoreOmr.CLEF_G2, ScoreOmr.CLEF_G2_8, ScoreOmr.CLEF_F4};
+    private int keySig = 0;
+    private int tonicPc = 0;
+    private final int[] octShift = new int[4];
+    private int bpm = 90;
+    private List<ScoreModel.Voice> voices = new ArrayList<>();
+
+    public ImportController(AppCompatActivity act) {
+        this.act = act;
+        prefs = act.getSharedPreferences("solfege_prefs", Context.MODE_PRIVATE);
+        picker = act.registerForActivityResult(new ActivityResultContracts.GetContent(), this::onImagePicked);
+        tvStatus = act.findViewById(R.id.tvImportStatus);
+        btnLayout = act.findViewById(R.id.btnLayout);
+        btnKey = act.findViewById(R.id.btnKey);
+        btnTonic = act.findViewById(R.id.btnTonic);
+        tvTempo = act.findViewById(R.id.tvTempo);
+        ivPreview = act.findViewById(R.id.ivScorePreview);
+        voicesContainer = act.findViewById(R.id.voicesContainer);
+        layoutStaffControls = act.findViewById(R.id.layoutStaffControls);
+        layoutSolfa = act.findViewById(R.id.layoutSolfa);
+        etApiKey = act.findViewById(R.id.etApiKey);
+        etModel = act.findViewById(R.id.etModel);
+        etVoice[0] = act.findViewById(R.id.etSolfaS);
+        etVoice[1] = act.findViewById(R.id.etSolfaA);
+        etVoice[2] = act.findViewById(R.id.etSolfaT);
+        etVoice[3] = act.findViewById(R.id.etSolfaB);
+        btnOct[0] = act.findViewById(R.id.btnOctS);
+        btnOct[1] = act.findViewById(R.id.btnOctA);
+        btnOct[2] = act.findViewById(R.id.btnOctT);
+        btnOct[3] = act.findViewById(R.id.btnOctB);
+
+        etApiKey.setText(prefs.getString("api_key", ""));
+        etModel.setText(prefs.getString("api_model", ""));
+
+        act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
+        act.findViewById(R.id.btnSolfaManual).setOnClickListener(v -> {
+            solfaMode = true;
+            showMode();
+            setStatus("Saisissez ou collez le solfège de chaque voix, ou touchez « Exemple », puis lisez une voix.");
+        });
+        act.findViewById(R.id.btnSolfaAi).setOnClickListener(v -> runAi());
+        act.findViewById(R.id.btnExample).setOnClickListener(v -> {
+            String[] ex = SolfaParser.example();
+            for (int i = 0; i < 4; i++) etVoice[i].setText(ex[i]);
+            tonicPc = 0;
+            refreshLabels();
+            setStatus("Exemple chargé : touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+        });
+        btnTonic.setOnClickListener(v -> {
+            tonicPc = (tonicPc + 1) % 12;
+            refreshLabels();
+        });
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            btnOct[i].setOnClickListener(v -> {
+                octShift[idx] = octShift[idx] >= 1 ? -1 : octShift[idx] + 1;
+                refreshLabels();
+            });
+        }
+        act.findViewById(R.id.btnReadS).setOnClickListener(v -> readVoices(new int[]{0}));
+        act.findViewById(R.id.btnReadA).setOnClickListener(v -> readVoices(new int[]{1}));
+        act.findViewById(R.id.btnReadT).setOnClickListener(v -> readVoices(new int[]{2}));
+        act.findViewById(R.id.btnReadB).setOnClickListener(v -> readVoices(new int[]{3}));
+        act.findViewById(R.id.btnPlayAll).setOnClickListener(v -> readVoices(new int[]{0, 1, 2, 3}));
+        act.findViewById(R.id.btnStopAudio).setOnClickListener(v -> player.stop());
+        act.findViewById(R.id.btnTempoMinus).setOnClickListener(v -> changeTempo(-10));
+        act.findViewById(R.id.btnTempoPlus).setOnClickListener(v -> changeTempo(10));
+        btnLayout.setOnClickListener(v -> cycleLayout());
+        btnKey.setOnClickListener(v -> {
+            keySig = ScoreModel.nextKey(keySig);
+            if (analysis != null) rebuild();
+            else refreshLabels();
+        });
+        showMode();
+        refreshLabels();
+    }
+
+    public void stop() { player.stop(); }
+
+    public void release() {
+        player.stop();
+        exec.shutdownNow();
+    }
+
+    private void showMode() {
+        layoutStaffControls.setVisibility(solfaMode ? View.GONE : View.VISIBLE);
+        layoutSolfa.setVisibility(solfaMode ? View.VISIBLE : View.GONE);
+    }
+
+    // ------------------------------------------------------------ import de l'image
+
+    private void onImagePicked(Uri uri) {
+        if (uri == null) return;
+        player.stop();
+        setStatus("Analyse de la partition en cours…");
+        exec.submit(() -> {
+            try {
+                Bitmap bmp = decode(uri);
+                int w = bmp.getWidth(), h = bmp.getHeight();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.JPEG, 88, bos);
+                final byte[] jpeg = bos.toByteArray();
+                int[] px = new int[w * h];
+                bmp.getPixels(px, 0, w, 0, 0, w, h);
+                bmp.recycle();
+                int[] gray = new int[w * h];
+                for (int i = 0; i < px.length; i++) {
+                    int p = px[i];
+                    int a = p >>> 24;
+                    int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+                    r = (r * a + 255 * (255 - a)) / 255;
+                    g = (g * a + 255 * (255 - a)) / 255;
+                    b = (b * a + 255 * (255 - a)) / 255;
+                    gray[i] = (r * 299 + g * 587 + b * 114) / 1000;
+                }
+                px = null;
+                ScoreOmr.Analysis an = ScoreOmr.analyze(gray, w, h);
+                int heads = 0;
+                for (ScoreOmr.Staff st : an.staves) heads += st.heads.size();
+                final boolean hasStaff = !an.staves.isEmpty() && heads >= 2;
+                double k = hasStaff ? 0.55 : 1.0;
+                int[] light = new int[w * h];
+                for (int i = 0; i < light.length; i++) {
+                    int v = 255 - (int) ((255 - an.gray[i]) * k);
+                    light[i] = 0xFF000000 | (v << 16) | (v << 8) | v;
+                }
+                Bitmap base = Bitmap.createBitmap(light, w, h, Bitmap.Config.ARGB_8888);
+                ui.post(() -> onAnalysed(an, base, jpeg, hasStaff));
+            } catch (Throwable t) {
+                ui.post(() -> setStatus("Impossible de lire cette image : " + t.getMessage()));
+            }
+        });
+    }
+
+    private Bitmap decode(Uri uri) throws IOException {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (InputStream in = act.getContentResolver().openInputStream(uri)) {
+            BitmapFactory.decodeStream(in, null, o);
+        }
+        int sample = 1;
+        while (Math.max(o.outWidth, o.outHeight) / sample > MAX_SIDE * 1.5) sample *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = sample;
+        Bitmap bmp;
+        try (InputStream in = act.getContentResolver().openInputStream(uri)) {
+            bmp = BitmapFactory.decodeStream(in, null, o2);
+        }
+        if (bmp == null) throw new IOException("format d'image non reconnu");
+        int rot = 0;
+        try (InputStream in = act.getContentResolver().openInputStream(uri)) {
+            ExifInterface ex = new ExifInterface(in);
+            int ori = ex.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            if (ori == ExifInterface.ORIENTATION_ROTATE_90) rot = 90;
+            else if (ori == ExifInterface.ORIENTATION_ROTATE_180) rot = 180;
+            else if (ori == ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
+        } catch (Exception ignored) { }
+        int longSide = Math.max(bmp.getWidth(), bmp.getHeight());
+        float sc = 1f;
+        if (longSide > MAX_SIDE) sc = MAX_SIDE / (float) longSide;
+        else if (longSide < MIN_SIDE) sc = Math.min(3f, MIN_SIDE / (float) longSide);
+        if (rot != 0 || sc != 1f) {
+            Matrix m = new Matrix();
+            if (rot != 0) m.postRotate(rot);
+            if (sc != 1f) m.postScale(sc, sc);
+            Bitmap t = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+            if (t != bmp) bmp.recycle();
+            bmp = t;
+        }
+        return bmp;
+    }
+
+    private void onAnalysed(ScoreOmr.Analysis an, Bitmap base, byte[] jpeg, boolean hasStaff) {
+        analysis = an;
+        lastJpeg = jpeg;
+        baseBitmap = base;
+        if (!hasStaff) {
+            // pas de portée : solfège chiffré (d r m f s l t)
+            solfaMode = true;
+            showMode();
+            ivPreview.setVisibility(View.VISIBLE);
+            ivPreview.setImageBitmap(base);
+            refreshLabels();
+            if (!etApiKey.getText().toString().trim().isEmpty()) {
+                setStatus("Aucune portée : partition en solfège chiffré. Lecture par l'IA…");
+                runAi();
+            } else {
+                setStatus("Aucune portée : partition en solfège chiffré. Entrez une clé API puis touchez « Lire l'image avec l'IA », ou saisissez le texte de chaque voix.");
+            }
+            return;
+        }
+        solfaMode = false;
+        showMode();
+        perSystem = ScoreOmr.guessPerSystem(an.staves.size());
+        clefBase = ScoreModel.defaultClefs(an, perSystem);
+        rebuild();
+    }
+
+    // ------------------------------------------------------------ solfège chiffré : IA
+
+    private void runAi() {
+        if (lastJpeg == null) {
+            setStatus("Importez d'abord une image, ou saisissez le texte de chaque voix.");
+            return;
+        }
+        final String key = etApiKey.getText().toString().trim();
+        final String model = etModel.getText().toString().trim();
+        if (key.isEmpty()) {
+            setStatus("Entrez d'abord votre clé API (Groq gsk_… ou Anthropic sk-ant-…).");
+            return;
+        }
+        prefs.edit().putString("api_key", key).putString("api_model", model).apply();
+        setStatus("Lecture de la partition par l'IA (quelques secondes)…");
+        final byte[] jpeg = lastJpeg;
+        exec.submit(() -> {
+            try {
+                SolfaAiReader.Result r = SolfaAiReader.read(key, model, jpeg);
+                ui.post(() -> applyAi(r));
+            } catch (Throwable t) {
+                ui.post(() -> setStatus("L'IA n'a pas pu lire l'image : " + t.getMessage()
+                        + ". Vous pouvez saisir ou corriger le texte à la main."));
+            }
+        });
+    }
+
+    private void applyAi(SolfaAiReader.Result r) {
+        for (int i = 0; i < 4; i++) etVoice[i].setText(r.voices[i]);
+        int pc = SolfaParser.tonicFromName(r.tonic);
+        if (pc >= 0) tonicPc = pc;
+        refreshLabels();
+        voices = buildSolfa();
+        int total = 0;
+        for (ScoreModel.Voice v : voices) total += v.notes.size();
+        setStatus("Lecture terminée : tonalité " + SolfaParser.TONIC_NAMES[tonicPc] + ", " + total
+                + " notes. L'IA peut se tromper sur l'écriture manuscrite : vérifiez le texte de chaque voix, corrigez-le si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+    }
+
+    private List<ScoreModel.Voice> buildSolfa() {
+        String[] t = new String[4];
+        for (int i = 0; i < 4; i++) t[i] = etVoice[i].getText().toString();
+        return SolfaParser.build(t, tonicPc, octShift);
+    }
+
+    // ------------------------------------------------------------ partition avec portée
+
+    private List<Integer> validLayouts() {
+        List<Integer> out = new ArrayList<>();
+        int n = analysis == null ? 0 : analysis.staves.size();
+        for (int opt : new int[]{4, 2, 3, 1}) if (n > 0 && n % opt == 0) out.add(opt);
+        if (out.isEmpty()) out.add(1);
+        return out;
+    }
+
+    private void cycleLayout() {
+        if (analysis == null || analysis.staves.isEmpty()) return;
+        List<Integer> opts = validLayouts();
+        int i = opts.indexOf(perSystem);
+        perSystem = opts.get((i + 1) % opts.size());
+        clefBase = ScoreModel.defaultClefs(analysis, perSystem);
+        rebuild();
+    }
+
+    private static String layoutLabel(int per) {
+        switch (per) {
+            case 4: return "4 portées : Soprano · Alto · Ténor · Basse";
+            case 3: return "3 portées : Soprano · Alto · Basse";
+            case 2: return "2 portées : Soprano+Alto / Ténor+Basse";
+            default: return "1 portée : une seule voix (Soprano)";
+        }
+    }
+
+    private void rebuild() {
+        voices = ScoreModel.build(analysis, perSystem, clefBase, keySig);
+        refreshLabels();
+        refreshVoiceRows();
+        refreshOverlay();
+        int total = 0;
+        for (ScoreModel.Voice v : voices) total += v.notes.size();
+        int systems = analysis.staves.size() / Math.max(1, perSystem);
+        String tilt = analysis.skewDeg != 0 ? String.format(" (image redressée de %.1f°)", -analysis.skewDeg) : "";
+        setStatus(analysis.staves.size() + " portées détectées" + tilt + ", " + systems + " système(s), "
+                + total + " notes lues. Vérifiez les cercles colorés sur l'image, corrigez la clé ou l'armure si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+    }
+
+    // ------------------------------------------------------------ réglages et affichage
+
+    private void changeTempo(int delta) {
+        bpm = Math.max(50, Math.min(160, bpm + delta));
+        refreshLabels();
+    }
+
+    private void refreshLabels() {
+        btnLayout.setText("Mise en page : " + layoutLabel(perSystem));
+        btnKey.setText("Armure : " + ScoreModel.keyName(keySig));
+        btnTonic.setText("Do = " + SolfaParser.TONIC_NAMES[tonicPc]);
+        tvTempo.setText("Tempo : " + bpm + " /min");
+        for (int i = 0; i < 4; i++) {
+            int o = octShift[i];
+            btnOct[i].setText(VOICE_KEYS[i] + " : octave " + (o > 0 ? "+" + o : String.valueOf(o)));
+        }
+    }
+
+    private int dp(int v) {
+        return Math.round(v * act.getResources().getDisplayMetrics().density);
+    }
+
+    private TextView makeButton(String text) {
+        TextView t = new TextView(act);
+        t.setText(text);
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(13);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setTextColor(act.getResources().getColor(R.color.text_dark));
+        t.setBackgroundResource(R.drawable.btn_soft);
+        t.setClickable(true);
+        t.setFocusable(true);
+        t.setPadding(dp(10), 0, dp(10), 0);
+        return t;
+    }
+
+    private void refreshVoiceRows() {
+        voicesContainer.removeAllViews();
+        for (int v = 0; v < 4; v++) {
+            ScoreModel.Voice voice = voices.size() > v ? voices.get(v) : null;
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rp.topMargin = dp(8);
+            row.setLayoutParams(rp);
+
+            boolean present = voice != null && voice.present;
+            TextView name = new TextView(act);
+            String icon = ScoreModel.VOICE_FEMALE[v] ? "👩 " : "👨 ";
+            String text = icon + ScoreModel.VOICE_NAMES[v] + (present ? "\n" + voice.notes.size() + " notes" : "\nabsente");
+            name.setText(text);
+            name.setTextSize(13);
+            name.setTextColor(present ? VOICE_COLORS[v] : 0xFF8A7A4A);
+            name.setTypeface(null, android.graphics.Typeface.BOLD);
+            row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (present) {
+                final int idx = v;
+                int slot = ScoreModel.slotOfVoice(perSystem, v);
+                int ci = ScoreModel.clefIndex(clefBase[Math.max(0, Math.min(slot, clefBase.length - 1))]);
+                TextView clef = makeButton("Clé : " + ScoreModel.CLEF_NAMES[ci]);
+                clef.setOnClickListener(x -> {
+                    int s2 = ScoreModel.slotOfVoice(perSystem, idx);
+                    int cur = ScoreModel.clefIndex(clefBase[s2]);
+                    clefBase[s2] = ScoreModel.CLEF_BASES[(cur + 1) % ScoreModel.CLEF_BASES.length];
+                    rebuild();
+                });
+                row.addView(clef, new LinearLayout.LayoutParams(0, dp(42), 1.2f));
+            }
+            voicesContainer.addView(row);
+        }
+    }
+
+    private void refreshOverlay() {
+        if (baseBitmap == null || analysis == null) return;
+        Bitmap copy = baseBitmap.copy(Bitmap.Config.ARGB_8888, true);
+        Canvas c = new Canvas(copy);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        int systems = analysis.staves.size() / Math.max(1, perSystem);
+        for (int i = 0; i < systems * perSystem; i++) {
+            ScoreOmr.Staff st = analysis.staves.get(i);
+            int slot = i % perSystem;
+            int voice = perSystem == 4 ? slot : perSystem == 3 ? (slot == 2 ? 3 : slot) : perSystem == 2 ? slot * 2 : 0;
+            p.setColor(VOICE_COLORS[voice]);
+            p.setStrokeWidth((float) Math.max(2.5, st.space * 0.18));
+            for (ScoreOmr.Head h : st.heads) c.drawCircle(h.x, h.y, (float) (st.space * 0.85), p);
+        }
+        ivPreview.setVisibility(View.VISIBLE);
+        ivPreview.setImageBitmap(copy);
+        overlayBitmap = copy;
+    }
+
+    private void setStatus(String s) {
+        tvStatus.setText(s);
+    }
+
+    // ------------------------------------------------------------ audio
+
+    /** Boutons « Lire Soprano / Alto / Ténor / Basse » et « Lire les 4 voix ». */
+    private void readVoices(int[] which) {
+        if (solfaMode) voices = buildSolfa();
+        List<Integer> ok = new ArrayList<>();
+        for (int v : which) {
+            if (v < voices.size() && voices.get(v).present) ok.add(v);
+        }
+        if (ok.isEmpty()) {
+            if (voices.isEmpty() || (!solfaMode && analysis == null)) {
+                setStatus("Importez d'abord une partition (ou saisissez le solfège chiffré).");
+            } else if (which.length == 1) {
+                setStatus("La voix " + ScoreModel.VOICE_NAMES[which[0]] + " ne contient aucune note : vérifiez sa ligne.");
+            } else {
+                setStatus("Aucune note à jouer.");
+            }
+            return;
+        }
+        int[] a = new int[ok.size()];
+        for (int i = 0; i < a.length; i++) a[i] = ok.get(i);
+        playVoices(a);
+    }
+
+    private void playVoices(int[] which) {
+        player.stop();
+        final double beatSec = 60.0 / bpm;
+        final List<ScoreModel.Voice> snap = new ArrayList<>(voices);
+        setStatus("Synthèse des voix…");
+        exec.submit(() -> {
+            try {
+                double total = 0;
+                for (int v : which) total = Math.max(total, snap.get(v).lengthBeats());
+                List<float[]> bufs = new ArrayList<>();
+                List<Float> gains = new ArrayList<>();
+                for (int v : which) {
+                    ScoreModel.Voice voice = snap.get(v);
+                    bufs.add(VoiceSynth.renderVoice(voice.notes, voice.female, beatSec, total));
+                    gains.add(VOICE_GAIN[v]);
+                }
+                short[] pcm = VoiceSynth.mixToPcm(bufs, gains);
+                final String msg;
+                if (which.length == 1) {
+                    ScoreModel.Voice vv = snap.get(which[0]);
+                    msg = "Lecture : " + vv.name + (vv.female ? " (voix féminine)" : " (voix masculine)");
+                } else {
+                    msg = "Lecture des " + which.length + " voix ensemble";
+                }
+                ui.post(() -> {
+                    player.play(pcm, VoiceSynth.SR);
+                    setStatus(msg);
+                });
+            } catch (Throwable t) {
+                ui.post(() -> setStatus("Erreur de synthèse : " + t.getMessage()));
+            }
+        });
+    }
+}

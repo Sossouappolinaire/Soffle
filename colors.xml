@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_cream">#FFFBEF</color>
+    <color name="card_white">#FFFFFF</color>
+    <color name="card_stroke">#F1E6C4</color>
+    <color name="hero_yellow">#FBE7A1</color>
+    <color name="accent_orange">#F08A24</color>
+    <color name="accent_green">#2F6B4F</color>
+    <color name="accent_olive">#A8B04B</color>
+    <color name="text_dark">#2B2A22</color>
+    <color name="text_muted">#8A7A4A</color>
+    <color name="success_green">#2E8B57</color>
+    <color name="error_red">#D64545</color>
+</resources>

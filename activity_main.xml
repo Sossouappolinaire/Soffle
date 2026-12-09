@@ -1,0 +1,592 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_cream"
+    android:orientation="vertical">
+
+    <!-- Barre du haut -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Solfège Master"
+                android:textColor="@color/text_dark"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Partitions • Voix • SATB"
+                android:textColor="@color/text_muted"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvScore"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/chip_bg"
+            android:paddingStart="14dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="6dp"
+            android:text="🔥 0 / 0"
+            android:textColor="@color/accent_orange"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="16dp">
+
+            <!-- Carte principale : la portée -->
+            <LinearLayout
+                android:id="@+id/heroCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:background="@drawable/hero_bg"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:id="@+id/tvStaffHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:text="Cours : La gamme de Do en Clé de Sol"
+                    android:textColor="@color/accent_green"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/card_bg">
+
+                    <com.solfege.master.MusicStaffView
+                        android:id="@+id/musicStaffView"
+                        android:layout_width="match_parent"
+                        android:layout_height="200dp" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <!-- 1 : COURS -->
+            <LinearLayout
+                android:id="@+id/layoutCours"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/card_bg"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:text="Leçon 1 : La portée et la Clé de Sol"
+                    android:textColor="@color/accent_green"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:lineSpacingExtra="4dp"
+                    android:text="La portée comporte 5 lignes et 4 interlignes. La Clé de Sol se place sur la 2e ligne. Appuyez sur une note pour voir sa position et entendre sa hauteur :"
+                    android:textColor="@color/text_dark"
+                    android:textSize="14sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView android:id="@+id/btnDo" style="@style/NoteBtn" android:text="Do" />
+                    <TextView android:id="@+id/btnRe" style="@style/NoteBtn" android:text="Ré" />
+                    <TextView android:id="@+id/btnMi" style="@style/NoteBtn" android:text="Mi" />
+                    <TextView android:id="@+id/btnFa" style="@style/NoteBtn" android:text="Fa" />
+                    <TextView android:id="@+id/btnSol" style="@style/NoteBtn" android:text="Sol" />
+                    <TextView android:id="@+id/btnLa" style="@style/NoteBtn" android:text="La" />
+                    <TextView android:id="@+id/btnSi" style="@style/NoteBtn" android:layout_marginEnd="0dp" android:text="Si" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnListenCours"
+                    style="@style/BtnSoft"
+                    android:layout_width="match_parent"
+                    android:layout_marginBottom="10dp"
+                    android:text="🗣️ Écouter le cours" />
+
+                <TextView
+                    android:id="@+id/btnPlayGamme"
+                    style="@style/BtnPrimary"
+                    android:layout_marginTop="12dp"
+                    android:text="🔊 Écouter la gamme (Do → Si)" />
+            </LinearLayout>
+
+            <!-- 2 : EXERCICES -->
+            <LinearLayout
+                android:id="@+id/layoutExo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/card_bg"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:text="Regardez la note, appuyez sur le micro et prononcez son nom à voix haute :"
+                    android:textColor="@color/text_dark"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btnSpeakNote"
+                    style="@style/BtnPrimary"
+                    android:layout_height="54dp"
+                    android:text="🎙️ Prononcer la note" />
+
+                <TextView
+                    android:id="@+id/btnNextNote"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="➡️ Note suivante" />
+
+                <TextView
+                    android:id="@+id/tvExoFeedback"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="En attente de votre voix..."
+                    android:textColor="@color/text_muted"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 3 : CHANTS SATB -->
+            <LinearLayout
+                android:id="@+id/layoutChant"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/card_bg"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:text="Choisissez votre pupitre :"
+                    android:textColor="@color/accent_green"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <RadioGroup
+                    android:id="@+id/rgPupitre"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton android:id="@+id/rbSoprano" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:buttonTint="@color/accent_green" android:checked="true" android:text="Soprano" android:textColor="@color/text_dark" android:textSize="11sp" />
+                    <RadioButton android:id="@+id/rbAlto" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:buttonTint="@color/accent_green" android:text="Alto" android:textColor="@color/text_dark" android:textSize="11sp" />
+                    <RadioButton android:id="@+id/rbTenor" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:buttonTint="@color/accent_green" android:text="Ténor" android:textColor="@color/text_dark" android:textSize="11sp" />
+                    <RadioButton android:id="@+id/rbBasse" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:buttonTint="@color/accent_green" android:text="Basse" android:textColor="@color/text_dark" android:textSize="11sp" />
+                </RadioGroup>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnPlaySong"
+                        style="@style/BtnSoft"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="🔊 Écouter" />
+
+                    <TextView
+                        android:id="@+id/btnReadSongVoice"
+                        style="@style/BtnPrimary"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:text="🎙️ Lire la portée" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvChantFeedback"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Lisez les notes affichées à voix haute dans l'ordre."
+                    android:textColor="@color/text_muted"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- 4 : IMPORT D'UNE PARTITION -->
+            <LinearLayout
+                android:id="@+id/layoutImport"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/card_bg"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:lineSpacingExtra="3dp"
+                    android:text="Importez une image de partition : avec portée (clés Sol, Fa, Ut) ou en solfège chiffré (d r m f s l t), même écrite à la main. Les 4 voix sont identifiées : voix féminine pour Soprano et Alto, voix masculine pour Ténor et Basse."
+                    android:textColor="@color/text_dark"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btnPickImage"
+                    style="@style/BtnPrimary"
+                    android:text="📷 Importer une image de partition" />
+
+                <TextView
+                    android:id="@+id/btnSolfaManual"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="✍️ Saisir un solfège chiffré (sans image)" />
+
+                <TextView
+                    android:id="@+id/tvImportStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Aucune partition importée."
+                    android:textColor="@color/text_muted"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/ivScorePreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:adjustViewBounds="true"
+                    android:background="@drawable/card_bg"
+                    android:contentDescription="Partition importée"
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+
+                <!-- Partition avec portée -->
+                <LinearLayout
+                    android:id="@+id/layoutStaffControls"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/voicesContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/btnLayout"
+                        style="@style/BtnSoft"
+                        android:layout_marginTop="14dp"
+                        android:text="Mise en page" />
+
+                    <TextView
+                        android:id="@+id/btnKey"
+                        style="@style/BtnSoft"
+                        android:layout_marginTop="8dp"
+                        android:text="Armure" />
+                </LinearLayout>
+
+                <!-- Solfège chiffré (sans portée) -->
+                <LinearLayout
+                    android:id="@+id/layoutSolfa"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:lineSpacingExtra="3dp"
+                        android:text="Solfège chiffré : d r m f s l t • d’ = octave haute • s, = octave basse • : sépare les temps • - prolonge • | sépare les mesures • temps vide = silence. Le texte de chaque voix reste modifiable."
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etApiKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/edit_bg"
+                        android:hint="Clé API pour lire l’image (Groq gsk_… ou Anthropic sk-ant-…)"
+                        android:inputType="textPassword"
+                        android:padding="10dp"
+                        android:textColor="@color/text_dark"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/etModel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/edit_bg"
+                        android:hint="Modèle IA (facultatif, vide = modèle par défaut)"
+                        android:inputType="text|textNoSuggestions"
+                        android:padding="10dp"
+                        android:textColor="@color/text_dark"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnSolfaAi"
+                        style="@style/BtnPrimary"
+                        android:layout_marginTop="8dp"
+                        android:text="🤖 Lire l’image avec l’IA" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnTonic"
+                            style="@style/BtnSoft"
+                            android:layout_width="0dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="Do = Do" />
+
+                        <TextView
+                            android:id="@+id/btnExample"
+                            style="@style/BtnSoft"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:text="Exemple" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="👩 Soprano"
+                        android:textColor="@color/accent_green"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSolfaS"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/edit_bg"
+                        android:gravity="top|start"
+                        android:hint=":s:s:s | s:-:-:- | …"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:minLines="2"
+                        android:padding="10dp"
+                        android:textColor="@color/text_dark"
+                        android:textSize="13sp"
+                        android:typeface="monospace" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="👩 Alto"
+                        android:textColor="@color/accent_green"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSolfaA"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/edit_bg"
+                        android:gravity="top|start"
+                        android:hint=":m:m:m | m:-:-:- | …"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:minLines="2"
+                        android:padding="10dp"
+                        android:textColor="@color/text_dark"
+                        android:textSize="13sp"
+                        android:typeface="monospace" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="👨 Ténor"
+                        android:textColor="@color/accent_green"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSolfaT"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/edit_bg"
+                        android:gravity="top|start"
+                        android:hint="| d:m:s:d | …"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:minLines="2"
+                        android:padding="10dp"
+                        android:textColor="@color/text_dark"
+                        android:textSize="13sp"
+                        android:typeface="monospace" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="👨 Basse"
+                        android:textColor="@color/accent_green"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSolfaB"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/edit_bg"
+                        android:gravity="top|start"
+                        android:hint="| d:d:d:d | …"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:minLines="2"
+                        android:padding="10dp"
+                        android:textColor="@color/text_dark"
+                        android:textSize="13sp"
+                        android:typeface="monospace" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+                        <TextView android:id="@+id/btnOctS" style="@style/BtnSoft" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:layout_marginEnd="4dp" android:textSize="11sp" android:text="S : octave 0" />
+                        <TextView android:id="@+id/btnOctA" style="@style/BtnSoft" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:layout_marginEnd="4dp" android:textSize="11sp" android:text="A : octave 0" />
+                        <TextView android:id="@+id/btnOctT" style="@style/BtnSoft" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:layout_marginEnd="4dp" android:textSize="11sp" android:text="T : octave 0" />
+                        <TextView android:id="@+id/btnOctB" style="@style/BtnSoft" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:textSize="11sp" android:text="B : octave 0" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Tempo -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnTempoMinus"
+                        style="@style/BtnSoft"
+                        android:layout_width="56dp"
+                        android:text="−" />
+
+                    <TextView
+                        android:id="@+id/tvTempo"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="Tempo : 90 /min"
+                        android:textColor="@color/text_dark"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnTempoPlus"
+                        style="@style/BtnSoft"
+                        android:layout_width="56dp"
+                        android:text="+" />
+                </LinearLayout>
+
+                <!-- Boutons de lecture par voix -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="horizontal">
+                    <TextView android:id="@+id/btnReadS" style="@style/BtnPrimary" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:text="🔊 Lire Soprano" />
+                    <TextView android:id="@+id/btnReadA" style="@style/BtnPrimary" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="🔊 Lire Alto" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+                    <TextView android:id="@+id/btnReadT" style="@style/BtnPrimary" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:text="🔊 Lire Ténor" />
+                    <TextView android:id="@+id/btnReadB" style="@style/BtnPrimary" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="🔊 Lire Basse" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnPlayAll"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="🎶 Lire les 4 voix ensemble" />
+
+                <TextView
+                    android:id="@+id/btnStopAudio"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="⏹ Arrêter" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Navigation du bas -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/nav_bar_bg"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/btnModeCours" style="@style/NavItem" android:text="🎼\nCours" />
+        <TextView android:id="@+id/btnModeExo" style="@style/NavItem" android:text="🎯\nExercice" />
+        <TextView android:id="@+id/btnModeChant" style="@style/NavItem" android:text="🎶\nChants" />
+        <TextView android:id="@+id/btnModeImport" style="@style/NavItem" android:text="📷\nImport" />
+    </LinearLayout>
+</LinearLayout>
