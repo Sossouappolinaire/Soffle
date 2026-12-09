@@ -64,6 +64,13 @@ public final class SampleVoice {
         }
     }
 
+    /** Recharge les syllabes (après le téléchargement ou le retrait de la voix Google). À appeler hors du thread principal. */
+    public static synchronized void reload(Context ctx) {
+        male = null;
+        female = null;
+        init(ctx);
+    }
+
     public static boolean available() {
         return male != null || female != null;
     }
@@ -72,15 +79,25 @@ public final class SampleVoice {
         Resources res = ctx.getResources();
         Sample[] set = new Sample[7];
         for (int i = 0; i < 7; i++) {
-            int id = res.getIdentifier("syl_" + g + "_" + NAMES[i], "raw", ctx.getPackageName());
-            if (id == 0) return null;
-            try (InputStream in = res.openRawResource(id)) {
-                float[] x = decodeAudio(ctx, readAll(in));
+            // 1) syllabes de la voix Google téléchargées (prioritaires) ; 2) enregistrements fournis dans res/raw
+            File gf = GoogleVoice.fileFor(ctx, g, i);
+            InputStream src = null;
+            try {
+                if (gf.exists()) {
+                    src = new java.io.FileInputStream(gf);
+                } else {
+                    int id = res.getIdentifier("syl_" + g + "_" + NAMES[i], "raw", ctx.getPackageName());
+                    if (id == 0) return null;
+                    src = res.openRawResource(id);
+                }
+                float[] x = decodeAudio(ctx, readAll(src));
                 Sample s = analyze(x);
                 if (!s.ok) return null;
                 set[i] = s;
             } catch (Throwable t) {
                 return null;
+            } finally {
+                try { if (src != null) src.close(); } catch (Throwable ignored) { }
             }
         }
         return set;

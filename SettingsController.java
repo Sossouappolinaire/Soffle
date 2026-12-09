@@ -26,6 +26,8 @@ public class SettingsController {
     private final ActivityResultLauncher<String[]> picker;
     private final TextView tvStatus, btnCheck, btnRemove;
     private Runnable onChange = () -> { };
+    private final TextView tvGVoice, btnGVoiceDownload, btnGVoiceRemove;
+    private boolean gvBusy = false;
 
     public SettingsController(AppCompatActivity act) {
         this.act = act;
@@ -48,7 +50,56 @@ public class SettingsController {
             show("Licence retirée de cet appareil.", false);
             onChange.run();
         });
+        tvGVoice = act.findViewById(R.id.tvGoogleVoiceStatus);
+        btnGVoiceDownload = act.findViewById(R.id.btnGoogleVoiceDownload);
+        btnGVoiceRemove = act.findViewById(R.id.btnGoogleVoiceRemove);
+        btnGVoiceDownload.setOnClickListener(v -> downloadGoogleVoice());
+        btnGVoiceRemove.setOnClickListener(v -> {
+            if (gvBusy) return;
+            GoogleVoice.remove(act);
+            final Context app = act.getApplicationContext();
+            exec.submit(() -> { SampleVoice.reload(app); ui.post(this::refreshGoogleVoice); });
+        });
         refresh();
+        refreshGoogleVoice();
+    }
+
+    private void refreshGoogleVoice() {
+        boolean has = GoogleVoice.isInstalled(act);
+        tvGVoice.setTextColor(act.getResources().getColor(has ? R.color.success_green : R.color.text_dark));
+        tvGVoice.setText(has
+                ? "Voix Google installée ✅ (chant hors ligne)"
+                : "Voix Google : pas encore téléchargée.");
+        btnGVoiceRemove.setVisibility(has ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    private void downloadGoogleVoice() {
+        if (gvBusy) return;
+        gvBusy = true;
+        tvGVoice.setTextColor(act.getResources().getColor(R.color.text_dark));
+        tvGVoice.setText("Envoi du solfège à Google…");
+        final Context app = act.getApplicationContext();
+        exec.submit(() -> {
+            try {
+                GoogleVoice.downloadAll(app, msg -> ui.post(() -> tvGVoice.setText(msg)));
+                SampleVoice.reload(app);
+                ui.post(() -> {
+                    gvBusy = false;
+                    refreshGoogleVoice();
+                    if (!SampleVoice.available()) {
+                        tvGVoice.setTextColor(Color.parseColor("#D64545"));
+                        tvGVoice.setText("⚠️ Les syllabes ont été reçues mais n'ont pas pu être analysées. Réessayez.");
+                    }
+                });
+            } catch (Throwable e) {
+                ui.post(() -> {
+                    gvBusy = false;
+                    refreshGoogleVoice();
+                    tvGVoice.setTextColor(Color.parseColor("#D64545"));
+                    tvGVoice.setText("❌ Voix Google : " + e.getMessage());
+                });
+            }
+        });
     }
 
     public void setOnChange(Runnable r) { onChange = r; }

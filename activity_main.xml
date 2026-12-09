@@ -637,6 +637,48 @@
                     style="@style/BtnSoft"
                     android:layout_marginTop="8dp"
                     android:text="🗑 Retirer la licence" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:text="🎙 Voix réelle de Google"
+                    android:textColor="@color/text_dark"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="3dp"
+                    android:text="Do, ré, mi, fa, sol, la, si sont envoyés une seule fois à Google, qui les prononce avec une vraie voix humaine. L’application les garde ensuite sur le téléphone et les chante sur toutes les notes, sans connexion. Utilise la voix « Synthèse vocale Google » du téléphone (aucune clé, gratuit)."
+                    android:textColor="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btnGoogleVoiceDownload"
+                    style="@style/BtnPrimary"
+                    android:layout_marginTop="12dp"
+                    android:text="⬇️ Télécharger la voix Google" />
+
+                <TextView
+                    android:id="@+id/tvGoogleVoiceStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="3dp"
+                    android:text="Voix Google : pas encore téléchargée."
+                    android:textColor="@color/text_dark"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+
+                <TextView
+                    android:id="@+id/btnGoogleVoiceRemove"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="🗑 Retirer la voix Google" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

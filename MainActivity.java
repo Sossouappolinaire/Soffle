@@ -118,13 +118,25 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupTts() {
+        boolean google = false;
+        try {
+            getPackageManager().getPackageInfo("com.google.android.tts", 0);
+            google = true;
+        } catch (Throwable ignored) { }
+        startTts(google ? "com.google.android.tts" : null);
+    }
+
+    /** Lit le cours avec la voix Google si elle est installée ; sinon (ou en cas d'échec) avec la voix par défaut. */
+    private void startTts(final String engine) {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 int r = tts.setLanguage(Locale.FRENCH);
                 ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
                 tts.setSpeechRate(0.9f);
+            } else if (engine != null) {
+                startTts(null);
             }
-        });
+        }, engine);
     }
 
     private void speak(String text) {
