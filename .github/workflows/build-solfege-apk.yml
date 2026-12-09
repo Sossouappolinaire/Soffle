@@ -18,8 +18,13 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accepter les licences Android (SDK deja present sur le runner)
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          exit 0
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -46,3 +51,4 @@ jobs:
         with:
           name: SolfegeMaster-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          
