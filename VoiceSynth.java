@@ -40,6 +40,9 @@ public final class VoiceSynth {
 
     /** Rend une voix en mono (flottants −1..1). */
     public static float[] renderVoice(List<ScoreModel.PNote> notes, boolean female, double beatSec, double totalBeats) {
+        // vraies syllabes enregistrées (res/raw/syl_*.wav) si elles sont chargées ; sinon synthèse ci-dessous
+        float[] sampled = SampleVoice.render(notes, female, beatSec, totalBeats);
+        if (sampled != null) return sampled;
         int total = (int) Math.ceil((totalBeats * beatSec + 1.2) * SR);
         float[] out = new float[total];
         Random rnd = new Random(7);

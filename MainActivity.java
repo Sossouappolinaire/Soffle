@@ -75,6 +75,10 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        // charge et analyse les syllabes enregistrées en arrière-plan (sans effet si les fichiers sont absents)
+        final android.content.Context appCtx = getApplicationContext();
+        new Thread(() -> SampleVoice.init(appCtx)).start();
+
         bindViews();
         importController = new ImportController(this);
         settingsController = new SettingsController(this);
