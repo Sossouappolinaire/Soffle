@@ -139,8 +139,8 @@ public final class VoiceSynth {
         }
         int[] delays = {1103, 1427, 1789};
         float[] wet = new float[len];
+        float[] y = new float[len];   // réutilisé : économise de la mémoire sur les longs chants
         for (int d : delays) {
-            float[] y = new float[len];
             for (int i = 0; i < len; i++) {
                 float v = mix[i] + (i >= d ? 0.38f * y[i - d] : 0f);
                 y[i] = v;

@@ -350,30 +350,17 @@
                         android:text="Solfège chiffré : d r m f s l t • d’ = octave haute • s, = octave basse • : sépare les temps • - prolonge • | sépare les mesures • temps vide = silence. Le texte de chaque voix reste modifiable."
                         android:textColor="@color/text_muted"
                         android:textSize="12sp" />
-
-                    <EditText
-                        android:id="@+id/etApiKey"
+                    <TextView
+                        android:id="@+id/tvLicence"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/edit_bg"
-                        android:hint="Clé API pour lire l’image (Groq gsk_… ou Anthropic sk-ant-…)"
-                        android:inputType="textPassword"
                         android:padding="10dp"
+                        android:text="🔒 Licence IA non activée"
                         android:textColor="@color/text_dark"
-                        android:textSize="13sp" />
-
-                    <EditText
-                        android:id="@+id/etModel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/edit_bg"
-                        android:hint="Modèle IA (facultatif, vide = modèle par défaut)"
-                        android:inputType="text|textNoSuggestions"
-                        android:padding="10dp"
-                        android:textColor="@color/text_dark"
-                        android:textSize="13sp" />
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btnSolfaAi"
@@ -594,6 +581,63 @@
                     android:layout_marginTop="8dp"
                     android:text="⏹ Arrêter" />
             </LinearLayout>
+
+            <!-- 5 : PARAMÈTRES -->
+            <LinearLayout
+                android:id="@+id/layoutSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/card_bg"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="⚙️ Paramètres"
+                    android:textColor="@color/text_dark"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="3dp"
+                    android:text="Licence IA : importez le fichier clicence.kop. L’application vérifie la clé et le quota, puis affiche « Licence activée ✅✅ »."
+                    android:textColor="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btnLicenceImport"
+                    style="@style/BtnPrimary"
+                    android:layout_marginTop="12dp"
+                    android:text="🔑 Importer la licence (clicence.kop)" />
+
+                <TextView
+                    android:id="@+id/tvLicenceStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="3dp"
+                    android:text="Aucune licence."
+                    android:textColor="@color/text_dark"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnLicenceCheck"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="10dp"
+                    android:text="🔄 Vérifier la licence" />
+
+                <TextView
+                    android:id="@+id/btnLicenceRemove"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="🗑 Retirer la licence" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 
@@ -608,5 +652,6 @@
         <TextView android:id="@+id/btnModeExo" style="@style/NavItem" android:text="🎯\nExercice" />
         <TextView android:id="@+id/btnModeChant" style="@style/NavItem" android:text="🎶\nChants" />
         <TextView android:id="@+id/btnModeImport" style="@style/NavItem" android:text="📷\nImport" />
+        <TextView android:id="@+id/btnModeSettings" style="@style/NavItem" android:text="⚙️\nParamètres" />
     </LinearLayout>
 </LinearLayout>

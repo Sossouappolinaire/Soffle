@@ -56,7 +56,7 @@ public final class ImportController {
     private final TextView tvPlayProgress;
     private final LinearLayout voicesContainer;
     private final View layoutStaffControls, layoutSolfa;
-    private final EditText etApiKey, etModel;
+    private final TextView tvLicence;
     private final EditText[] etVoice = new EditText[4];
     private final TextView[] btnOct = new TextView[4];
 
@@ -87,8 +87,7 @@ public final class ImportController {
         voicesContainer = act.findViewById(R.id.voicesContainer);
         layoutStaffControls = act.findViewById(R.id.layoutStaffControls);
         layoutSolfa = act.findViewById(R.id.layoutSolfa);
-        etApiKey = act.findViewById(R.id.etApiKey);
-        etModel = act.findViewById(R.id.etModel);
+        tvLicence = act.findViewById(R.id.tvLicence);
         etVoice[0] = act.findViewById(R.id.etSolfaS);
         etVoice[1] = act.findViewById(R.id.etSolfaA);
         etVoice[2] = act.findViewById(R.id.etSolfaT);
@@ -98,8 +97,7 @@ public final class ImportController {
         btnOct[2] = act.findViewById(R.id.btnOctT);
         btnOct[3] = act.findViewById(R.id.btnOctB);
 
-        etApiKey.setText(prefs.getString("api_key", ""));
-        etModel.setText(prefs.getString("api_model", ""));
+        refreshLicense();
 
         act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
         act.findViewById(R.id.btnSolfaManual).setOnClickListener(v -> {
@@ -142,6 +140,16 @@ public final class ImportController {
         });
         showMode();
         refreshLabels();
+    }
+
+    public void refreshLicense() {
+        if (LicenseManager.isActive(act)) {
+            tvLicence.setText("Licence activée ✅✅");
+            tvLicence.setTextColor(act.getResources().getColor(R.color.success_green));
+        } else {
+            tvLicence.setText("🔒 Licence IA non activée : importez clicence.kop dans ⚙️ Paramètres");
+            tvLicence.setTextColor(act.getResources().getColor(R.color.text_dark));
+        }
     }
 
     public void stop() { player.stop(); stopProgress(false); }
@@ -252,11 +260,11 @@ public final class ImportController {
             ivPreview.setVisibility(View.VISIBLE);
             ivPreview.setImageBitmap(base);
             refreshLabels();
-            if (!etApiKey.getText().toString().trim().isEmpty()) {
+            if (LicenseManager.isActive(act)) {
                 setStatus("Aucune portée : partition en solfège chiffré. Lecture par l'IA…");
                 runAi();
             } else {
-                setStatus("Aucune portée : partition en solfège chiffré. Entrez une clé API puis touchez « Lire l'image avec l'IA », ou saisissez le texte de chaque voix.");
+                setStatus("Aucune portée : partition en solfège chiffré. Activez votre licence IA dans ⚙️ Paramètres (fichier clicence.kop), ou saisissez le texte de chaque voix.");
             }
             return;
         }
@@ -274,13 +282,12 @@ public final class ImportController {
             setStatus("Importez d'abord une image, ou saisissez le texte de chaque voix.");
             return;
         }
-        final String key = etApiKey.getText().toString().trim();
-        final String model = etModel.getText().toString().trim();
-        if (key.isEmpty()) {
-            setStatus("Entrez d'abord votre clé API (Groq gsk_… ou Anthropic sk-ant-…).");
+        if (!LicenseManager.isActive(act)) {
+            setStatus("Licence IA non activée : importez le fichier clicence.kop dans ⚙️ Paramètres.");
             return;
         }
-        prefs.edit().putString("api_key", key).putString("api_model", model).apply();
+        final String key = LicenseManager.key(act);
+        final String model = LicenseManager.model(act);
         setStatus("Lecture de la partition par l'IA (quelques secondes)…");
         final byte[] jpeg = lastJpeg;
         exec.submit(() -> {
@@ -502,7 +509,10 @@ public final class ImportController {
                     msg = "Lecture des " + which.length + " voix ensemble";
                 }
                 ui.post(() -> {
-                    player.play(pcm, VoiceSynth.SR);
+                    if (!player.play(pcm, VoiceSynth.SR)) {
+                        setStatus("Impossible d'ouvrir la sortie audio du téléphone (volume média coupé ?). Réessayez.");
+                        return;
+                    }
                     setStatus(msg);
                     startProgress(pcm.length / (double) VoiceSynth.SR, snap, which, beatSec);
                 });

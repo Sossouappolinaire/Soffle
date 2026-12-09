@@ -32,10 +32,11 @@ public class MainActivity extends AppCompatActivity {
 
     private MusicStaffView staffView;
     private TextView tvStaffHeader, tvExoFeedback, tvScore, tvChantFeedback;
-    private LinearLayout layoutCours, layoutExo, layoutChant, layoutImport;
+    private LinearLayout layoutCours, layoutExo, layoutChant, layoutImport, layoutSettings;
     private View heroCard;
     private ImportController importController;
-    private TextView btnModeCours, btnModeExo, btnModeChant, btnModeImport;
+    private SettingsController settingsController;
+    private TextView btnModeCours, btnModeExo, btnModeChant, btnModeImport, btnModeSettings;
 
     private final String[] NOTE_NAMES = {"do", "ré", "mi", "fa", "sol", "la", "si"};
     private final String[] NOTE_DISPLAY = {"Do", "Ré", "Mi", "Fa", "Sol", "La", "Si"};
@@ -76,6 +77,8 @@ public class MainActivity extends AppCompatActivity {
 
         bindViews();
         importController = new ImportController(this);
+        settingsController = new SettingsController(this);
+        settingsController.setOnChange(() -> importController.refreshLicense());
         setupSpeechRecognizer();
         setupTts();
         setupCoursListeners();
@@ -139,17 +142,20 @@ public class MainActivity extends AppCompatActivity {
         layoutExo = findViewById(R.id.layoutExo);
         layoutChant = findViewById(R.id.layoutChant);
         layoutImport = findViewById(R.id.layoutImport);
+        layoutSettings = findViewById(R.id.layoutSettings);
         heroCard = findViewById(R.id.heroCard);
 
         btnModeCours = findViewById(R.id.btnModeCours);
         btnModeExo = findViewById(R.id.btnModeExo);
         btnModeChant = findViewById(R.id.btnModeChant);
         btnModeImport = findViewById(R.id.btnModeImport);
+        btnModeSettings = findViewById(R.id.btnModeSettings);
 
         btnModeCours.setOnClickListener(v -> switchTab(1));
         btnModeExo.setOnClickListener(v -> switchTab(2));
         btnModeChant.setOnClickListener(v -> switchTab(3));
         btnModeImport.setOnClickListener(v -> switchTab(4));
+        btnModeSettings.setOnClickListener(v -> switchTab(5));
     }
 
     private void switchTab(int tab) {
@@ -159,13 +165,17 @@ public class MainActivity extends AppCompatActivity {
         layoutExo.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
         layoutChant.setVisibility(tab == 3 ? View.VISIBLE : View.GONE);
         layoutImport.setVisibility(tab == 4 ? View.VISIBLE : View.GONE);
-        heroCard.setVisibility(tab == 4 ? View.GONE : View.VISIBLE);
+        layoutSettings.setVisibility(tab == 5 ? View.VISIBLE : View.GONE);
+        heroCard.setVisibility(tab >= 4 ? View.GONE : View.VISIBLE);
         if (tab != 4 && importController != null) importController.stop();
 
         styleNav(btnModeCours, tab == 1);
         styleNav(btnModeExo, tab == 2);
         styleNav(btnModeChant, tab == 3);
         styleNav(btnModeImport, tab == 4);
+        styleNav(btnModeSettings, tab == 5);
+        if (tab == 4 && importController != null) importController.refreshLicense();
+        if (tab == 5 && settingsController != null) settingsController.refresh();
 
         if (tab == 1) {
             tvStaffHeader.setText("Cours : La gamme de Do en Clé de Sol");
@@ -437,6 +447,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         songPlayer.stop();
         if (importController != null) importController.release();
+        if (settingsController != null) settingsController.release();
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
         }
