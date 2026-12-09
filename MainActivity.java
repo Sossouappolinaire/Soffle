@@ -75,7 +75,7 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        // charge et analyse les syllabes enregistrées en arrière-plan (sans effet si les fichiers sont absents)
+        // charge et analyse les syllabes de la voix Google en arrière-plan (sans effet si elles ne sont pas téléchargées)
         final android.content.Context appCtx = getApplicationContext();
         new Thread(() -> SampleVoice.init(appCtx)).start();
 
@@ -117,31 +117,20 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** Lit le cours uniquement avec la voix Google du téléphone (moteur « Synthèse vocale Google », français). */
     private void setupTts() {
-        boolean google = false;
-        try {
-            getPackageManager().getPackageInfo("com.google.android.tts", 0);
-            google = true;
-        } catch (Throwable ignored) { }
-        startTts(google ? "com.google.android.tts" : null);
-    }
-
-    /** Lit le cours avec la voix Google si elle est installée ; sinon (ou en cas d'échec) avec la voix par défaut. */
-    private void startTts(final String engine) {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 int r = tts.setLanguage(Locale.FRENCH);
                 ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
                 tts.setSpeechRate(0.9f);
-            } else if (engine != null) {
-                startTts(null);
             }
-        }, engine);
+        }, "com.google.android.tts");
     }
 
     private void speak(String text) {
         if (!ttsReady) {
-            Toast.makeText(this, "Voix française indisponible. Installez-la dans Réglages → Synthèse vocale.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Voix Google française indisponible. Installez « Services vocaux Google » puis le français (Réglages → Synthèse vocale → Google).", Toast.LENGTH_LONG).show();
             return;
         }
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cours");
@@ -263,6 +252,10 @@ public class MainActivity extends AppCompatActivity {
         final boolean female = activeFemale;
         final int shift = activeOctaveMultiplier < 1.0 ? -12 : 0;
         songPlayer.stop();
+        if (!SampleVoice.available()) {
+            Toast.makeText(this, "Téléchargez d'abord la voix Google dans ⚙️ Paramètres.", Toast.LENGTH_LONG).show();
+            return;
+        }
         new Thread(() -> {
             int[] semis = {0, 2, 4, 5, 7, 9, 11};
             List<ScoreModel.PNote> list = new ArrayList<>();

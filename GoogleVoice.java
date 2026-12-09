@@ -102,7 +102,7 @@ public final class GoogleVoice {
                         + "Installez « Services vocaux Google » depuis le Play Store.");
             }
             TextToSpeech tts = holder[0];
-            int r = tts.setLanguage(Locale.FRANCE);
+            int r = tts.setLanguage(Locale.FRENCH);
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
                 throw new Exception("voix française Google absente : Réglages → Synthèse vocale → Google → installer le français.");
             }

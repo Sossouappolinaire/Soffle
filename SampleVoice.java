@@ -1,7 +1,6 @@
 package com.solfege.master;
 
 import android.content.Context;
-import android.content.res.Resources;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -18,15 +17,14 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Voix chantée à partir de VRAIES syllabes enregistrées (do, ré, mi, fa, sol, la, si).
- *
- * Les 7 fichiers sont dans res/raw : syl_f_do.wav … syl_f_si.wav (voix de femme) et/ou
- * syl_m_do.wav … syl_m_si.wav (voix d'homme). Pour chaque note, l'appli :
+ * Voix chantée à partir des syllabes (do, ré, mi, fa, sol, la, si) prononcées par la voix Google du téléphone
+ * (moteur « Synthèse vocale Google », français), enregistrées par GoogleVoice : syl_f_*.wav (voix de femme)
+ * et syl_m_*.wav (voix d'homme). C'est la seule source de voix de l'appli. Pour chaque note, l'appli :
  *   1. joue la consonne d'attaque telle quelle (d, m, f, s…),
  *   2. change la hauteur et l'étire / la raccourcit sur la voyelle avec la méthode PSOLA
  *      (le timbre de la voix est conservé, seule la hauteur change),
  *   3. joue la fin naturelle du son si la note est assez longue.
- * Tout se fait hors ligne. Si aucun jeu complet de 7 fichiers n'existe, VoiceSynth garde l'ancienne voix de synthèse.
+ * Tout se fait hors ligne. Tant que la voix Google n'est pas téléchargée (⚙️ Paramètres), rien n'est chanté.
  */
 public final class SampleVoice {
     private SampleVoice() {}
@@ -76,20 +74,14 @@ public final class SampleVoice {
     }
 
     private static Sample[] loadSet(Context ctx, String g) {
-        Resources res = ctx.getResources();
         Sample[] set = new Sample[7];
         for (int i = 0; i < 7; i++) {
-            // 1) syllabes de la voix Google téléchargées (prioritaires) ; 2) enregistrements fournis dans res/raw
+            // uniquement les syllabes de la voix Google téléchargées (files/gvoice)
             File gf = GoogleVoice.fileFor(ctx, g, i);
             InputStream src = null;
             try {
-                if (gf.exists()) {
-                    src = new java.io.FileInputStream(gf);
-                } else {
-                    int id = res.getIdentifier("syl_" + g + "_" + NAMES[i], "raw", ctx.getPackageName());
-                    if (id == 0) return null;
-                    src = res.openRawResource(id);
-                }
+                if (!gf.exists()) return null;
+                src = new java.io.FileInputStream(gf);
                 float[] x = decodeAudio(ctx, readAll(src));
                 Sample s = analyze(x);
                 if (!s.ok) return null;

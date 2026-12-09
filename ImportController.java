@@ -486,6 +486,10 @@ public final class ImportController {
     private void playVoices(int[] which) {
         player.stop();
         stopProgress(false);
+        if (!SampleVoice.available()) {
+            setStatus("Téléchargez d'abord la voix Google du téléphone dans ⚙️ Paramètres : c'est la seule voix utilisée pour lire le solfège.");
+            return;
+        }
         final double beatSec = 60.0 / bpm;
         final List<ScoreModel.Voice> snap = new ArrayList<>(voices);
         setStatus("Synthèse des voix…");
