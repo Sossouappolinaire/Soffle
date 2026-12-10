@@ -75,8 +75,17 @@ public final class SolfaAiReader {
 
     /** staffHint = true : l'analyse a vu des portées (photo courbée) ; false : solfège chiffré sans portée. */
     public static Result read(String apiKey, String model, byte[] jpeg, boolean staffHint) throws Exception {
-        Result r = readWith(apiKey, model, jpeg, staffHint ? PROMPT_STAFF : PROMPT_SOLFA);
-        if (isEmpty(r)) r = readWith(apiKey, model, jpeg, staffHint ? PROMPT_SOLFA : PROMPT_STAFF);
+        // pas de « mode JSON » côté serveur (erreur 400 « Failed to generate JSON ») : parse() extrait l'objet lui-même,
+        // et une réponse illisible est redemandée avec l'autre consigne
+        Result r = null;
+        try {
+            r = readWith(apiKey, model, jpeg, staffHint ? PROMPT_STAFF : PROMPT_SOLFA);
+        } catch (org.json.JSONException e) {
+            // JSON mal formé : on réessaie
+        } catch (Exception e) {
+            if (!"réponse de l'IA illisible".equals(e.getMessage())) throw e;
+        }
+        if (r == null || isEmpty(r)) r = readWith(apiKey, model, jpeg, staffHint ? PROMPT_SOLFA : PROMPT_STAFF);
         return r;
     }
 
@@ -164,7 +173,6 @@ public final class SolfaAiReader {
                 .put("model", model.isEmpty() ? DEFAULT_GROQ_MODEL : model)
                 .put("temperature", 0)
                 .put("max_tokens", 8000)
-                .put("response_format", new JSONObject().put("type", "json_object"))
                 .put("messages", new JSONArray().put(msg));
         String resp = post("https://api.groq.com/openai/v1/chat/completions", body.toString(),
                 new String[][]{{"Authorization", "Bearer " + key}});
