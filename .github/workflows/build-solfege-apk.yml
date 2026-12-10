@@ -35,10 +35,11 @@ jobs:
         run: |
           set -e
           M=app/src/main
-          mkdir -p app $M/java/com/solfege/master $M/res/values $M/res/layout $M/res/drawable
+          mkdir -p app $M/java/com/solfege/master $M/res/values $M/res/layout $M/res/drawable $M/assets
           mv app-build.gradle app/build.gradle
           mv AndroidManifest.xml $M/
           mv *.java $M/java/com/solfege/master/
+          mv nature_*.wav $M/assets/
           mv colors.xml styles.xml $M/res/values/
           mv activity_main.xml $M/res/layout/
           mv btn_primary.xml btn_soft.xml card_bg.xml chip_bg.xml edit_bg.xml hero_bg.xml nav_bar_bg.xml nav_selected.xml $M/res/drawable/
