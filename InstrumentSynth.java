@@ -37,6 +37,22 @@ public final class InstrumentSynth {
         return out;
     }
 
+    /** Piano « doux » pour les imports : attaque légère, note ronde et courte, sans résonance ni prolongation, séparée de la suivante. */
+    public static float[] renderClean(List<ScoreModel.PNote> notes, double beatSec, double totalBeats, boolean bass) {
+        float[] out = new float[(int) Math.ceil((totalBeats * beatSec + 1.2) * SR)];
+        double[] amp = bass ? new double[]{1.0, 0.6, 0.18, 0.05} : new double[]{1.0, 0.25, 0.08, 0.02};
+        double[] tau = {0.30, 0.18, 0.12, 0.08};
+        Random rnd = new Random(7);
+        for (ScoreModel.PNote pn : notes) {
+            int start = (int) Math.round(pn.start * beatSec * SR);
+            if (start < 0 || start >= out.length) continue;
+            // la note s'arrête avant la suivante, et ne dure jamais plus de 0,45 s (son doux, sans traîne)
+            int len = (int) (Math.min(0.45, pn.dur * beatSec * 0.75) * SR);
+            partials(out, start, len, hz(pn.midi), amp, tau, 0.0, 0.0, 0.2, 0.07, 0.018, rnd);
+        }
+        return out;
+    }
+
     private static double hz(int midi) {
         return 440.0 * Math.pow(2.0, (midi - 69) / 12.0);
     }

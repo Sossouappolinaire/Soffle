@@ -587,6 +587,12 @@
                 </LinearLayout>
 
                 <TextView
+                    android:id="@+id/btnSoundMode"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="Son : 🎤 Voix humaine seulement" />
+
+                <TextView
                     android:id="@+id/btnPlayAll"
                     style="@style/BtnSoft"
                     android:layout_marginTop="8dp"
@@ -659,7 +665,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="28dp"
-                    android:visibility="gone"
                     android:text="🎙 Voix réelle de Google"
                     android:textColor="@color/text_dark"
                     android:textSize="18sp"
@@ -670,7 +675,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="3dp"
-                    android:visibility="gone"
                     android:text="Do, Ré, Mi, Fa, Sol, La, Si sont prononcés une seule fois par la voix « Synthèse vocale Google » du téléphone, avec les mêmes réglages que dans les cours. L’application les garde sur le téléphone et les enchaîne sur la mélodie, sans connexion (aucune clé, gratuit). Le téléchargement dure environ une à deux minutes (une seule fois). Si vous aviez déjà téléchargé l’ancienne voix, retéléchargez-la."
                     android:textColor="@color/text_muted"
                     android:textSize="13sp" />
@@ -679,7 +683,6 @@
                     android:id="@+id/btnGoogleVoiceDownload"
                     style="@style/BtnPrimary"
                     android:layout_marginTop="12dp"
-                    android:visibility="gone"
                     android:text="⬇️ Télécharger la voix Google" />
 
                 <TextView
@@ -688,7 +691,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:lineSpacingExtra="3dp"
-                    android:visibility="gone"
                     android:text="Voix Google : pas encore téléchargée."
                     android:textColor="@color/text_dark"
                     android:textSize="14sp"

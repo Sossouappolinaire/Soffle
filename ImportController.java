@@ -76,6 +76,7 @@ public final class ImportController {
     private ScoreOmr.Analysis analysis;
     private Bitmap baseBitmap, overlayBitmap;
     private byte[] lastJpeg;
+    private boolean aiStaffHint;   // true si des lignes de portée ont été vues (photo de partition sur portées)
     private boolean solfaMode = false;
     private int perSystem = 4;
     private int[] clefBase = {ScoreOmr.CLEF_G2, ScoreOmr.CLEF_G2, ScoreOmr.CLEF_G2_8, ScoreOmr.CLEF_F4};
@@ -83,6 +84,8 @@ public final class ImportController {
     private int tonicPc = 0;
     private final int[] octShift = new int[4];
     private int bpm = 90;
+    private boolean humanVoice = true;   // true : voix humaine seule (sans instrument) ; false : piano et basse
+    private TextView btnSound;
     private List<ScoreModel.Voice> voices = new ArrayList<>();
     // sauvegarde hors ligne (dossier « solfège kouame »)
     private String currentName;      // nom de la partition enregistrée en cours (null = pas encore enregistrée)
@@ -117,6 +120,16 @@ public final class ImportController {
         btnOct[3] = act.findViewById(R.id.btnOctB);
 
         refreshLicense();
+
+        humanVoice = prefs.getBoolean("import_human_voice", true);
+        btnSound = act.findViewById(R.id.btnSoundMode);
+        btnSound.setOnClickListener(v -> {
+            player.stop();
+            stopProgress(true);
+            humanVoice = !humanVoice;
+            prefs.edit().putBoolean("import_human_voice", humanVoice).apply();
+            refreshLabels();
+        });
 
         act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
         act.findViewById(R.id.btnLibrary).setOnClickListener(v -> showLibrary());
@@ -301,6 +314,7 @@ public final class ImportController {
 
     private void onAnalysed(ScoreOmr.Analysis an, Bitmap base, byte[] jpeg, boolean hasStaff) {
         analysis = an;
+        aiStaffHint = !an.staves.isEmpty();
         lastJpeg = jpeg;
         baseBitmap = base;
         if (!hasStaff) {
@@ -361,9 +375,10 @@ public final class ImportController {
         showProgress(400, "3/3 · Lecture de la partition par l'IA (10 à 40 secondes)…");
         startAiTicker();
         final byte[] jpeg = lastJpeg;
+        final boolean staffHint = aiStaffHint;
         exec.submit(() -> {
             try {
-                SolfaAiReader.Result r = SolfaAiReader.read(key, model, jpeg);
+                SolfaAiReader.Result r = SolfaAiReader.read(key, model, jpeg, staffHint);
                 ui.post(() -> applyAi(r));
             } catch (Throwable t) {
                 final String msg = t.getMessage() == null ? t.toString() : t.getMessage();
@@ -637,6 +652,7 @@ public final class ImportController {
         btnLayout.setText("Mise en page : " + layoutLabel(perSystem));
         btnKey.setText("Armure : " + ScoreModel.keyName(keySig));
         btnTonic.setText("Do = " + SolfaParser.TONIC_NAMES[tonicPc]);
+        btnSound.setText(humanVoice ? "Son : 🎤 Voix humaine seulement" : "Son : 🎹 Piano seulement");
         tvTempo.setText("Tempo : " + bpm + " /min");
         for (int i = 0; i < 4; i++) {
             int o = octShift[i];
@@ -750,33 +766,58 @@ public final class ImportController {
         playVoices(a);
     }
 
+    /** Toutes les voix au piano ; la basse est jouée une octave plus bas pour rester bien grave. */
+    private static float[] pianoOnly(List<ScoreModel.PNote> notes, int voice, double beatSec, double total) {
+        if (voice != 3) return InstrumentSynth.renderClean(notes, beatSec, total, false);
+        List<ScoreModel.PNote> low = new ArrayList<>();
+        for (ScoreModel.PNote n : notes) {
+            ScoreModel.PNote c = new ScoreModel.PNote();
+            c.start = n.start;
+            c.dur = n.dur;
+            c.midi = n.midi - 12;
+            low.add(c);
+        }
+        return InstrumentSynth.renderClean(low, beatSec, total, true);
+    }
+
     private void playVoices(int[] which) {
         player.stop();
         stopProgress(false);
         final double beatSec = 60.0 / bpm;
         final List<ScoreModel.Voice> snap = new ArrayList<>(voices);
         setStatus("Préparation du son…");
+        final boolean wantVoice = humanVoice;
+        final Context app = act.getApplicationContext();
         exec.submit(() -> {
             try {
+                if (wantVoice) {
+                    SampleVoice.init(app);
+                    if (!SampleVoice.available()) {   // jamais d'instrument à la place de la voix
+                        ui.post(() -> setStatus("La voix humaine n'est pas encore installée : allez dans ⚙️ Paramètres "
+                                + "et téléchargez la voix Google."));
+                        return;
+                    }
+                }
                 double total = 0;
                 for (int v : which) total = Math.max(total, snap.get(v).lengthBeats());
                 List<float[]> bufs = new ArrayList<>();
                 List<Float> gains = new ArrayList<>();
+                final boolean sung = wantVoice;
                 for (int v : which) {
                     ScoreModel.Voice voice = snap.get(v);
-                    bufs.add(VoiceSynth.renderVoice(voice.notes, v, beatSec, total));
+                    bufs.add(sung ? SampleVoice.render(voice.notes, v, beatSec, total)
+                            : pianoOnly(voice.notes, v, beatSec, total));
                     gains.add(VOICE_GAIN[v]);
                 }
                 boolean[] dry = new boolean[which.length];
-                for (int k = 0; k < which.length; k++) dry[k] = which[k] == 0;   // soprano : voix sèche
+                for (int k = 0; k < which.length; k++) dry[k] = true;   // aucune résonance sur les imports
                 short[] pcm = VoiceSynth.mixToPcm(bufs, gains, dry);
+                final String what = which.length == 1
+                        ? "Lecture : " + snap.get(which[0]).name
+                        : "Lecture des " + which.length + " voix ensemble";
                 final String msg;
-                if (which.length == 1) {
-                    ScoreModel.Voice vv = snap.get(which[0]);
-                    msg = "Lecture : " + vv.name + (which[0] == 3 ? " (à la basse)" : " (au piano)");
-                } else {
-                    msg = "Lecture des " + which.length + " voix ensemble";
-                }
+                if (sung) msg = what + " (voix humaine seulement)";
+                else msg = what + " (piano seulement)";
                 ui.post(() -> {
                     if (!player.play(pcm, VoiceSynth.SR)) {
                         setStatus("Impossible d'ouvrir la sortie audio du téléphone (volume média coupé ?). Réessayez.");

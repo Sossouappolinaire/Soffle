@@ -489,6 +489,7 @@ public final class SampleVoice {
         int total = (int) Math.ceil((totalBeats * beatSec + 1.2) * SR);
         float[] out = new float[total];
         if (notes.isEmpty()) return out;
+        if (voiceIndex == 3) { renderBass(cl, notes, beatSec, out); return out; }
         int np = GoogleVoice.LEVEL_ST.length;
         int mid = GoogleVoice.LEVEL_ST.length / 2;
 
@@ -560,6 +561,97 @@ public final class SampleVoice {
             }
         }
         return out;
+    }
+
+    // ---------------------------------------------------------------- basse bien grave
+
+    /** Abaisse un peu le timbre (les formants) pour obtenir une couleur de voix d'homme. */
+    private static final double BASS_TIMBRE = 0.86;
+
+    /**
+     * Basse : la voix est descendue période par période (PSOLA) jusqu'au registre grave (autour du sol 1, ~98 Hz),
+     * et la voyelle est tenue pendant toute la durée de la note.
+     */
+    private static void renderBass(Clip[][][] cl, List<ScoreModel.PNote> notes, double beatSec, float[] out) {
+        int[] ms = new int[notes.size()];
+        for (int i = 0; i < ms.length; i++) ms[i] = notes.get(i).midi;
+        Arrays.sort(ms);
+        int shift = 12 * (int) Math.round((43 - ms[ms.length / 2]) / 12.0);   // octaves entières : la mélodie reste juste
+        Sample[][] cache = new Sample[cl.length][7];
+
+        for (ScoreModel.PNote pn : notes) {
+            int syl = pn.syl >= 0 && pn.syl < 7 ? pn.syl : 3;
+            int midi = pn.midi + shift;
+            while (midi < 36) midi += 12;
+            while (midi > 55) midi -= 12;
+            double hz = 440.0 * Math.pow(2.0, (midi - 69) / 12.0);
+            int start = (int) Math.round(pn.start * beatSec * SR);
+            int len = Math.max((int) Math.round(pn.dur * beatSec * SR) - (int) (0.02 * SR), (int) (0.18 * SR));
+
+            int sp = len > SR / 2 && cl.length > 1 ? 1 : 0;
+            Sample s = cache[sp][syl];
+            if (s == null) {
+                float[] src = cl[sp][0][syl].x;        // la hauteur Google la plus basse
+                float[] low = new float[(int) (src.length / BASS_TIMBRE) - 1];
+                for (int i = 0; i < low.length; i++) low[i] = cubic(src, i * BASS_TIMBRE);
+                s = cache[sp][syl] = analyze(low);
+            }
+            float[] note = s.ok ? sing(s, hz, len) : slowDown(s.x, hz / (cl[0][0][syl].f0), len);
+
+            double e = 0;
+            for (float v : note) e += v * v;
+            double g = TARGET_RMS / (Math.sqrt(e / Math.max(1, note.length)) + 1e-9);
+            float pk = 1e-6f;
+            for (float v : note) pk = Math.max(pk, Math.abs(v));
+            g = Math.min(g, 0.95 / pk);
+
+            int begin = start - (s.ok ? Math.min(s.vs, SR / 10) : 0);   // la consonne un peu avant le temps
+            int fade = SR / 50;
+            for (int i = 0; i < note.length; i++) {
+                int o = begin + i;
+                if (o < 0 || o >= out.length) continue;
+                double env = Math.min(1.0, Math.min(i, note.length - 1 - i) / (double) fade);
+                out[o] += (float) (note[i] * g * env);
+            }
+        }
+    }
+
+    /** Chante la syllabe à la hauteur hz : consonne, puis voyelle tenue (aller-retour dans son cœur stable). */
+    private static float[] sing(Sample s, double hz, int len) {
+        int head = s.vs;
+        float[] y = new float[head + len];
+        System.arraycopy(s.x, 0, y, 0, Math.min(head, y.length));
+        double t = head;
+        while (t < y.length) {
+            double elapsed = (t - head) / SR;
+            double src = s.vs + (t - head);
+            if (src > s.c1) {
+                double span = Math.max(1, s.c1 - s.c0);
+                double p = (src - s.c1) % (2 * span);
+                src = p < span ? s.c1 - p : s.c0 + (p - span);
+            }
+            int m = 0;
+            while (m < s.marks.length - 1 && Math.abs(s.marks[m + 1] - src) <= Math.abs(s.marks[m] - src)) m++;
+            int half = (int) Math.round(s.periods[m]);
+            int center = (int) Math.round(t);
+            for (int i = -half; i <= half; i++) {
+                int a = s.marks[m] + i, o = center + i;
+                if (a < 0 || a >= s.x.length || o < 0 || o >= y.length) continue;
+                y[o] += (float) (s.x[a] * (0.5 + 0.5 * Math.cos(Math.PI * i / half)));
+            }
+            // léger vibrato après un court instant, comme un chanteur
+            double vib = elapsed > 0.3 ? 0.008 * Math.sin(2 * Math.PI * 5.0 * elapsed) : 0;
+            t += SR / (hz * (1 + vib));
+        }
+        return y;
+    }
+
+    /** Secours si la voyelle n'a pas pu être analysée : lecture ralentie. */
+    private static float[] slowDown(float[] x, double ratio, int len) {
+        double r = Math.max(0.6, Math.min(1.0, ratio));
+        float[] y = new float[Math.max(1, Math.min(len, (int) (x.length / r) - 1))];
+        for (int i = 0; i < y.length; i++) y[i] = cubic(x, i * r);
+        return y;
     }
 
     /** Pour les tests hors Android : fixe les jeux de syllabes. */

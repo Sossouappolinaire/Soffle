@@ -26,7 +26,25 @@ public final class SolfaAiReader {
         public final String[] voices = new String[]{"", "", "", ""};
     }
 
-    private static final String PROMPT =
+    /** Prompt de la version 10 : solfège chiffré seul (celui qui lisait bien les images). */
+    private static final String PROMPT_SOLFA =
+            "Tu lis une partition chorale en SOLFÈGE CHIFFRÉ (tonic sol-fa), souvent écrite à la main, "
+            + "avec 4 voix par système : S (soprano), A (alto), T (ténor), B (basse). "
+            + "Notation : les notes sont d r m f s l t (do ré mi fa sol la si) ; une apostrophe après la lettre "
+            + "(d') = octave au-dessus ; une virgule après la lettre (s,) = octave en dessous ; "
+            + "le signe : sépare les temps ; le tiret - prolonge la note précédente ; un temps vide = silence ; "
+            + "les traits verticaux entre les cases sont les barres de mesure. "
+            + "Attention : à la main, la lettre r ressemble parfois à z ou 2, et l à un 1 ; la tonalité est écrite "
+            + "près du titre (par exemple « do = Do »). "
+            + "Recopie TOUTES les mesures, système après système, de gauche à droite et de haut en bas, "
+            + "en ignorant les paroles. Pour chaque voix, donne UNE seule ligne contenant toutes ses mesures "
+            + "dans l'ordre, séparées par le caractère |, en gardant exactement les : et les - . "
+            + "Si une voix est vide dans une mesure, laisse cette mesure vide pour cette voix (garde le |). "
+            + "Réponds UNIQUEMENT avec un objet JSON, sans texte autour et sans balises : "
+            + "{\"tonalite\":\"Do\",\"S\":\"...\",\"A\":\"...\",\"T\":\"...\",\"B\":\"...\"}";
+
+    /** Prompt pour une photo de partition sur portées (utilisé seulement si des lignes de portée ont été détectées). */
+    private static final String PROMPT_STAFF =
             "Tu lis une partition chorale à 4 voix : S (soprano), A (alto), T (ténor), B (basse). Elle est de l'un de ces deux types, "
             + "souvent photographiée ou scannée (lignes parfois courbées, texte penché, marges vides, paroles sous les notes). "
             + "TYPE 1 - SOLFÈGE CHIFFRÉ (tonic sol-fa), parfois écrit à la main : les notes sont d r m f s l t ; "
@@ -52,22 +70,38 @@ public final class SolfaAiReader {
             + "{\"tonalite\":\"Do\",\"S\":\"...\",\"A\":\"...\",\"T\":\"...\",\"B\":\"...\"}";
 
     public static Result read(String apiKey, String model, byte[] jpeg) throws Exception {
+        return read(apiKey, model, jpeg, false);
+    }
+
+    /** staffHint = true : l'analyse a vu des portées (photo courbée) ; false : solfège chiffré sans portée. */
+    public static Result read(String apiKey, String model, byte[] jpeg, boolean staffHint) throws Exception {
+        Result r = readWith(apiKey, model, jpeg, staffHint ? PROMPT_STAFF : PROMPT_SOLFA);
+        if (isEmpty(r)) r = readWith(apiKey, model, jpeg, staffHint ? PROMPT_SOLFA : PROMPT_STAFF);
+        return r;
+    }
+
+    private static boolean isEmpty(Result r) {
+        for (String v : r.voices) if (v != null && v.replaceAll("[\\s|:\\-]", "").length() > 0) return false;
+        return true;
+    }
+
+    private static Result readWith(String apiKey, String model, byte[] jpeg, String prompt) throws Exception {
         String b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP);
         boolean claude = apiKey.startsWith("sk-ant-");
         if (claude) {
             try {
-                return parse(callClaude(apiKey, model, b64));
+                return parse(callClaude(apiKey, model, b64, prompt));
             } catch (Exception e) {
                 // modèle saisi introuvable : on réessaie avec le modèle par défaut
                 if (!model.isEmpty() && !model.equals(DEFAULT_CLAUDE_MODEL) && isModelError(e)) {
-                    return parse(callClaude(apiKey, DEFAULT_CLAUDE_MODEL, b64));
+                    return parse(callClaude(apiKey, DEFAULT_CLAUDE_MODEL, b64, prompt));
                 }
                 throw e;
             }
         }
         Exception first;
         try {
-            return parse(callGroq(apiKey, model, b64));
+            return parse(callGroq(apiKey, model, b64, prompt));
         } catch (Exception e) {
             if (!isModelError(e)) throw e;
             first = e;
@@ -79,7 +113,7 @@ public final class SolfaAiReader {
             if (m.equals(model) || m.equals(DEFAULT_GROQ_MODEL)) continue;
             if (tried++ >= 4) break;
             try {
-                return parse(callGroq(apiKey, m, b64));
+                return parse(callGroq(apiKey, m, b64, prompt));
             } catch (Exception e) {
                 last = e;
             }
@@ -121,10 +155,10 @@ public final class SolfaAiReader {
         return readAll(c.getInputStream());
     }
 
-    private static String callGroq(String key, String model, String b64) throws Exception {
+    private static String callGroq(String key, String model, String b64, String prompt) throws Exception {
         JSONObject img = new JSONObject().put("type", "image_url")
                 .put("image_url", new JSONObject().put("url", "data:image/jpeg;base64," + b64));
-        JSONObject txt = new JSONObject().put("type", "text").put("text", PROMPT);
+        JSONObject txt = new JSONObject().put("type", "text").put("text", prompt);
         JSONObject msg = new JSONObject().put("role", "user").put("content", new JSONArray().put(txt).put(img));
         JSONObject body = new JSONObject()
                 .put("model", model.isEmpty() ? DEFAULT_GROQ_MODEL : model)
@@ -138,10 +172,10 @@ public final class SolfaAiReader {
                 .getJSONObject("message").getString("content");
     }
 
-    private static String callClaude(String key, String model, String b64) throws Exception {
+    private static String callClaude(String key, String model, String b64, String prompt) throws Exception {
         JSONObject img = new JSONObject().put("type", "image").put("source", new JSONObject()
                 .put("type", "base64").put("media_type", "image/jpeg").put("data", b64));
-        JSONObject txt = new JSONObject().put("type", "text").put("text", PROMPT);
+        JSONObject txt = new JSONObject().put("type", "text").put("text", prompt);
         JSONObject msg = new JSONObject().put("role", "user").put("content", new JSONArray().put(img).put(txt));
         JSONObject body = new JSONObject()
                 .put("model", model.isEmpty() ? DEFAULT_CLAUDE_MODEL : model)
