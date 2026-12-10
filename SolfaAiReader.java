@@ -132,6 +132,7 @@ public final class SolfaAiReader {
 
     private static boolean isModelError(Exception e) {
         String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+        if (m.startsWith("erreur 429")) return false;   // quota atteint : changer de modèle n'est pas le remède
         return m.contains("modèle introuvable") || m.contains("model") || m.contains("décommission") || m.contains("decommission");
     }
 
@@ -174,10 +175,35 @@ public final class SolfaAiReader {
                 .put("temperature", 0)
                 .put("max_tokens", 8000)
                 .put("messages", new JSONArray().put(msg));
-        String resp = post("https://api.groq.com/openai/v1/chat/completions", body.toString(),
-                new String[][]{{"Authorization", "Bearer " + key}});
-        return new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content");
+        String resp = null;
+        for (int essai = 0; resp == null; essai++) {
+            try {
+                resp = post("https://api.groq.com/openai/v1/chat/completions", body.toString(),
+                        new String[][]{{"Authorization", "Bearer " + key}});
+            } catch (Exception e) {
+                // quota gratuit par minute atteint (429) : on attend le délai demandé puis on recommence
+                long attente = retryDelay(e.getMessage());
+                if (attente < 0 || essai >= 4) throw e;
+                Thread.sleep(attente);
+            }
+        }
+        JSONObject choice = new JSONObject(resp).getJSONArray("choices").getJSONObject(0);
+        if ("length".equals(choice.optString("finish_reason"))) {
+            throw new Exception("la partition est trop longue pour une seule lecture. "
+                    + "Recadrez la photo sur 1 ou 2 systèmes et réessayez dans une minute.");
+        }
+        return choice.getJSONObject("message").getString("content");
+    }
+
+    /** Millisecondes à attendre après une erreur 429, ou -1 si ce n'est pas une limite par minute. */
+    private static long retryDelay(String message) {
+        if (message == null || !message.startsWith("erreur 429")) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("try again in (?:(\\d+)m)?([\\d.]+)s").matcher(message);
+        if (!m.find()) return -1;
+        double sec = Double.parseDouble(m.group(2)) + (m.group(1) == null ? 0 : 60 * Integer.parseInt(m.group(1)));
+        if (sec > 90) return -1;   // limite journalière : inutile d'attendre
+        return (long) ((sec + 3) * 1000);
     }
 
     private static String callClaude(String key, String model, String b64, String prompt) throws Exception {

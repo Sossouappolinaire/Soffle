@@ -32,8 +32,8 @@ import java.util.List;
 public final class SampleVoice {
     private SampleVoice() {}
 
-    private static final int SR = 22050;
-    private static final double TARGET_RMS = 0.22;
+    static final int SR = 22050;
+    static final double TARGET_RMS = 0.22;
 
     /** Une syllabe prononcée par le moteur Google, nettoyée (silences retirés) et normalisée. */
     static final class Clip {
@@ -466,12 +466,12 @@ public final class SampleVoice {
     // ---------------------------------------------------------------- lecture de la mélodie
 
     /** Décalage (demi-tons) du centre de chaque pupitre par rapport à la hauteur naturelle de la voix : S, A, T, B. */
-    private static final double[] CENTER = {4, 0, -3, -6};
+    static final double[] CENTER = {4, 0, -3, -6};
     /** Écart maximal souhaité (demi-tons) entre une note et la hauteur naturelle de la voix. */
-    private static final double MAX_ST = 11;
+    static final double MAX_ST = 11;
 
     /** Valeur de x à la position fractionnaire pos (interpolation cubique : pas de souffle ajouté). */
-    private static float cubic(float[] x, double pos) {
+    static float cubic(float[] x, double pos) {
         int i = (int) Math.floor(pos);
         double t = pos - i;
         double p0 = x[Math.max(0, Math.min(x.length - 1, i - 1))], p1 = x[Math.max(0, Math.min(x.length - 1, i))];
@@ -617,7 +617,7 @@ public final class SampleVoice {
     }
 
     /** Chante la syllabe à la hauteur hz : consonne, puis voyelle tenue (aller-retour dans son cœur stable). */
-    private static float[] sing(Sample s, double hz, int len) {
+    static float[] sing(Sample s, double hz, int len) {
         int head = s.vs;
         float[] y = new float[head + len];
         System.arraycopy(s.x, 0, y, 0, Math.min(head, y.length));
@@ -641,6 +641,44 @@ public final class SampleVoice {
             }
             // léger vibrato après un court instant, comme un chanteur
             double vib = elapsed > 0.3 ? 0.008 * Math.sin(2 * Math.PI * 5.0 * elapsed) : 0;
+            t += SR / (hz * (1 + vib));
+        }
+        return y;
+    }
+
+    /**
+     * Comme sing(), mais réglée pour la justesse : chaque période est posée à la fraction d'échantillon près
+     * (sinon la hauteur « tremble » de ±10 cents, surtout dans l'aigu) et le vibrato est très léger (±7 cents)
+     * et s'installe doucement après 0,5 s, comme un chanteur qui tient sa note.
+     */
+    static float[] singTuned(Sample s, double hz, int len) {
+        int head = s.vs;
+        float[] y = new float[head + len];
+        System.arraycopy(s.x, 0, y, 0, Math.min(head, y.length));
+        double t = head;
+        while (t < y.length) {
+            double elapsed = (t - head) / SR;
+            double src = s.vs + (t - head);
+            if (src > s.c1) {
+                double span = Math.max(1, s.c1 - s.c0);
+                double p = (src - s.c1) % (2 * span);
+                src = p < span ? s.c1 - p : s.c0 + (p - span);
+            }
+            int m = 0;
+            while (m < s.marks.length - 1 && Math.abs(s.marks[m + 1] - src) <= Math.abs(s.marks[m] - src)) m++;
+            int half = (int) Math.round(s.periods[m]);
+            int c = (int) Math.floor(t);
+            double fr = t - c;   // partie fractionnaire : la période suivante tombe exactement à t
+            for (int i = -half - 1; i <= half + 1; i++) {
+                double d = i - fr;
+                if (Math.abs(d) > half) continue;
+                double a = s.marks[m] + d;
+                int o = c + i;
+                if (a < 0 || a > s.x.length - 1 || o < 0 || o >= y.length) continue;
+                y[o] += (float) (cubic(s.x, a) * (0.5 + 0.5 * Math.cos(Math.PI * d / half)));
+            }
+            double ramp = Math.min(1.0, Math.max(0.0, (elapsed - 0.5) / 0.5));
+            double vib = 0.004 * ramp * Math.sin(2 * Math.PI * 5.0 * elapsed);
             t += SR / (hz * (1 + vib));
         }
         return y;

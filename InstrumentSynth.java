@@ -48,10 +48,18 @@ public final class InstrumentSynth {
             if (start < 0 || start >= out.length) continue;
             // la note s'arrête avant la suivante, et ne dure jamais plus de 0,45 s (son doux, sans traîne)
             int len = (int) (Math.min(0.45, pn.dur * beatSec * 0.75) * SR);
-            partials(out, start, len, hz(pn.midi), amp, tau, 0.0, 0.0, 0.2, 0.07, 0.018, rnd);
+            if (bass) {
+                // vrai grave de piano : beaucoup d'harmoniques et attaque de marteau (pas un son de guitare basse)
+                partials(out, start, len, hz(pn.midi), BASS_AMP, BASS_TAU, 0.0004, 0.12, 0.2, 0.07, 0.004, rnd);
+            } else {
+                partials(out, start, len, hz(pn.midi), amp, tau, 0.0, 0.0, 0.2, 0.07, 0.018, rnd);
+            }
         }
         return out;
     }
+
+    private static final double[] BASS_AMP = {0.8, 1.0, 0.75, 0.55, 0.4, 0.28, 0.18, 0.12};
+    private static final double[] BASS_TAU = {0.50, 0.40, 0.30, 0.23, 0.17, 0.13, 0.10, 0.08};
 
     private static double hz(int midi) {
         return 440.0 * Math.pow(2.0, (midi - 69) / 12.0);

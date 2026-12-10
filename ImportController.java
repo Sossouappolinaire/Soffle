@@ -2,6 +2,7 @@ package com.solfege.master;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -20,6 +21,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.Toast;
 import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
@@ -52,6 +54,13 @@ public final class ImportController {
     private static final int[] VOICE_COLORS = {0xFFD64545, 0xFFE08A1E, 0xFF2F5FD0, 0xFF2E8B57};
     private static final float[] VOICE_GAIN = {0.9f, 0.9f, 1.0f, 1.1f};
     private static final String[] VOICE_KEYS = {"S", "A", "T", "B"};
+    // mixage : 4 voix (S, A, T, B) + batterie, en % du volume de base
+    private static final int MIX_N = 5, MIX_DRUM = 4;
+    private static final int[] MIX_MAX = {200, 200, 200, 200, 800};
+    private static final float DRUM_BASE = 0.035f;   // volume de base de la grosse caisse (100 %)
+    private final int[] mix = {100, 100, 100, 100, 100};
+    private final SeekBar[] sbMix = new SeekBar[MIX_N];
+    private final TextView[] tvMix = new TextView[MIX_N];
 
     private final AppCompatActivity act;
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
@@ -84,8 +93,10 @@ public final class ImportController {
     private int tonicPc = 0;
     private final int[] octShift = new int[4];
     private int bpm = 90;
-    private boolean humanVoice = true;   // true : voix humaine seule (sans instrument) ; false : piano et basse
+    private int soundMode = 0;   // 0 : voix Google ; 1 : piano et basse ; 2 : voix nature (les enregistrements de l'utilisateur)
     private TextView btnSound;
+    private boolean beatOn = true;       // grosse caisse sur chaque temps
+    private TextView btnBeat;
     private List<ScoreModel.Voice> voices = new ArrayList<>();
     // sauvegarde hors ligne (dossier « solfège kouame »)
     private String currentName;      // nom de la partition enregistrée en cours (null = pas encore enregistrée)
@@ -121,13 +132,29 @@ public final class ImportController {
 
         refreshLicense();
 
-        humanVoice = prefs.getBoolean("import_human_voice", true);
+        for (int i = 0; i < MIX_N; i++) mix[i] = clampMix(i, prefs.getInt("import_mix_" + i, 100));
+        buildMixRows();
+        act.findViewById(R.id.btnMixReset).setOnClickListener(v -> {
+            for (int i = 0; i < MIX_N; i++) setMix(i, 100, true);
+        });
+
+        soundMode = prefs.contains("import_sound_mode") ? prefs.getInt("import_sound_mode", 0)
+                : (prefs.getBoolean("import_human_voice", true) ? 0 : 1);
+        beatOn = prefs.getBoolean("import_beat", true);
+        btnBeat = act.findViewById(R.id.btnBeat);
+        btnBeat.setOnClickListener(v -> {
+            player.stop();
+            stopProgress(true);
+            beatOn = !beatOn;
+            prefs.edit().putBoolean("import_beat", beatOn).apply();
+            refreshLabels();
+        });
         btnSound = act.findViewById(R.id.btnSoundMode);
         btnSound.setOnClickListener(v -> {
             player.stop();
             stopProgress(true);
-            humanVoice = !humanVoice;
-            prefs.edit().putBoolean("import_human_voice", humanVoice).apply();
+            soundMode = (soundMode + 1) % 3;   // Voix Google → Piano → Voix nature → Voix Google…
+            prefs.edit().putInt("import_sound_mode", soundMode).apply();
             refreshLabels();
         });
 
@@ -199,6 +226,70 @@ public final class ImportController {
         player.stop();
         ui.removeCallbacksAndMessages(null);
         exec.shutdownNow();
+    }
+
+    // ------------------------------------------------------------ mixage (volume des voix et de la batterie)
+
+    private static int clampMix(int i, int v) {
+        return Math.max(0, Math.min(MIX_MAX[i], v));
+    }
+
+    private void buildMixRows() {
+        LinearLayout box = act.findViewById(R.id.mixContainer);
+        box.removeAllViews();
+        int[] colors = {VOICE_COLORS[0], VOICE_COLORS[1], VOICE_COLORS[2], VOICE_COLORS[3], 0xFF7A5C2E};
+        for (int i = 0; i < MIX_N; i++) {
+            final int idx = i;
+            TextView lab = new TextView(act);
+            lab.setTextSize(13);
+            lab.setTypeface(null, android.graphics.Typeface.BOLD);
+            lab.setTextColor(colors[i]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(8);
+            box.addView(lab, lp);
+            SeekBar sb = new SeekBar(act);
+            sb.setMax(MIX_MAX[i]);
+            sb.setProgress(mix[i]);
+            ColorStateList tint = ColorStateList.valueOf(colors[i]);
+            sb.setProgressTintList(tint);
+            sb.setThumbTintList(tint);
+            sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    mix[idx] = progress;
+                    refreshMixLabel(idx);
+                    if (fromUser) prefs.edit().putInt("import_mix_" + idx, progress).apply();
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar) { }
+                @Override public void onStopTrackingTouch(SeekBar bar) { }
+            });
+            box.addView(sb, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            sbMix[i] = sb;
+            tvMix[i] = lab;
+            refreshMixLabel(i);
+        }
+    }
+
+    private void refreshMixLabel(int i) {
+        String name = i == MIX_DRUM ? "🥁 Batterie"
+                : (ScoreModel.VOICE_FEMALE[i] ? "👩 " : "👨 ") + ScoreModel.VOICE_NAMES[i];
+        tvMix[i].setText(name + " : " + mix[i] + " %" + (mix[i] == 0 ? " (coupé)" : ""));
+    }
+
+    private void setMix(int i, int v, boolean save) {
+        mix[i] = clampMix(i, v);
+        if (sbMix[i] != null && sbMix[i].getProgress() != mix[i]) sbMix[i].setProgress(mix[i]);
+        refreshMixLabel(i);
+        if (save) prefs.edit().putInt("import_mix_" + i, mix[i]).apply();
+    }
+
+    private void applyMetaMix() {
+        try {
+            JSONArray mx = pendingMeta.optJSONArray("mix");
+            if (mx == null) return;
+            for (int i = 0; i < MIX_N && i < mx.length(); i++) setMix(i, mx.optInt(i, 100), true);
+        } catch (Throwable ignored) { }
     }
 
     private void showMode() {
@@ -518,6 +609,9 @@ public final class ImportController {
         JSONArray tx = new JSONArray();
         for (int i = 0; i < 4; i++) tx.put(etVoice[i].getText().toString());
         m.put("voices", tx);
+        JSONArray mx = new JSONArray();
+        for (int i = 0; i < MIX_N; i++) mx.put(mix[i]);
+        m.put("mix", mx);
         return m;
     }
 
@@ -621,6 +715,7 @@ public final class ImportController {
             for (int i = 0; i < 4; i++) octShift[i] = oc != null && i < oc.length() ? Math.max(-1, Math.min(1, oc.optInt(i, 0))) : 0;
             bpm = Math.max(50, Math.min(160, pendingMeta.optInt("bpm", bpm)));
         } catch (Throwable ignored) { }
+        applyMetaMix();
         refreshLabels();
         voices = buildSolfa();
     }
@@ -639,6 +734,7 @@ public final class ImportController {
             keySig = pendingMeta.optInt("keySig", keySig);
             bpm = Math.max(50, Math.min(160, pendingMeta.optInt("bpm", bpm)));
         } catch (Throwable ignored) { }
+        applyMetaMix();
     }
 
     // ------------------------------------------------------------ réglages et affichage
@@ -652,7 +748,9 @@ public final class ImportController {
         btnLayout.setText("Mise en page : " + layoutLabel(perSystem));
         btnKey.setText("Armure : " + ScoreModel.keyName(keySig));
         btnTonic.setText("Do = " + SolfaParser.TONIC_NAMES[tonicPc]);
-        btnSound.setText(humanVoice ? "Son : 🎤 Voix humaine seulement" : "Son : 🎹 Piano seulement");
+        btnBeat.setText(beatOn ? "Battement : 🥁 Grosse caisse activée" : "Battement : désactivé");
+        btnSound.setText(soundMode == 0 ? "Son : 🎤 Voix Google seulement"
+                : soundMode == 1 ? "Son : 🎹 Piano seulement" : "Son : 🌿 Voix nature seulement");
         tvTempo.setText("Tempo : " + bpm + " /min");
         for (int i = 0; i < 4; i++) {
             int o = octShift[i];
@@ -780,21 +878,48 @@ public final class ImportController {
         return InstrumentSynth.renderClean(low, beatSec, total, true);
     }
 
+    /** Grosse caisse : un coup bref et grave au début de chaque temps. */
+    private static float[] kick(double beatSec, double totalBeats) {
+        int sr = VoiceSynth.SR;
+        float[] out = new float[(int) Math.ceil((totalBeats * beatSec + 0.4) * sr)];
+        int len = (int) (0.18 * sr);
+        for (int beat = 0; beat < totalBeats; beat++) {
+            int start = (int) Math.round(beat * beatSec * sr);
+            double phase = 0;
+            for (int i = 0; i < len && start + i < out.length; i++) {
+                double t = i / (double) sr;
+                phase += 2 * Math.PI * (55 + 110 * Math.exp(-t / 0.025)) / sr;   // la hauteur chute : effet « boum »
+                double env = Math.min(1.0, t / 0.002) * Math.exp(-t / 0.04) * Math.min(1.0, (len - i) / (0.01 * sr));
+                out[start + i] += (float) (0.5 * env * Math.sin(phase));
+            }
+        }
+        return out;
+    }
+
     private void playVoices(int[] which) {
         player.stop();
         stopProgress(false);
         final double beatSec = 60.0 / bpm;
         final List<ScoreModel.Voice> snap = new ArrayList<>(voices);
         setStatus("Préparation du son…");
-        final boolean wantVoice = humanVoice;
+        final int mode = soundMode;
+        final boolean wantBeat = beatOn;
+        final float[] lvl = new float[MIX_N];   // niveaux du mixage au moment du clic sur « Lire »
+        for (int i = 0; i < MIX_N; i++) lvl[i] = mix[i] / 100f;
         final Context app = act.getApplicationContext();
         exec.submit(() -> {
             try {
-                if (wantVoice) {
+                if (mode == 0) {
                     SampleVoice.init(app);
                     if (!SampleVoice.available()) {   // jamais d'instrument à la place de la voix
-                        ui.post(() -> setStatus("La voix humaine n'est pas encore installée : allez dans ⚙️ Paramètres "
+                        ui.post(() -> setStatus("La voix Google n'est pas encore installée : allez dans ⚙️ Paramètres "
                                 + "et téléchargez la voix Google."));
+                        return;
+                    }
+                } else if (mode == 2) {
+                    NatureVoice.init(app);
+                    if (!NatureVoice.available()) {
+                        ui.post(() -> setStatus("La voix nature n'a pas pu être chargée (fichiers nature_do.wav … nature_si.wav absents de l'application)."));
                         return;
                     }
                 }
@@ -802,21 +927,26 @@ public final class ImportController {
                 for (int v : which) total = Math.max(total, snap.get(v).lengthBeats());
                 List<float[]> bufs = new ArrayList<>();
                 List<Float> gains = new ArrayList<>();
-                final boolean sung = wantVoice;
-                for (int v : which) {
+                                for (int v : which) {
                     ScoreModel.Voice voice = snap.get(v);
-                    bufs.add(sung ? SampleVoice.render(voice.notes, v, beatSec, total)
+                    bufs.add(mode == 0 ? SampleVoice.render(voice.notes, v, beatSec, total)
+                            : mode == 2 ? NatureVoice.render(voice.notes, v, beatSec, total)
                             : pianoOnly(voice.notes, v, beatSec, total));
-                    gains.add(VOICE_GAIN[v]);
+                    gains.add(VOICE_GAIN[v] * lvl[v]);
                 }
-                boolean[] dry = new boolean[which.length];
-                for (int k = 0; k < which.length; k++) dry[k] = true;   // aucune résonance sur les imports
+                if (wantBeat) {
+                    bufs.add(kick(beatSec, total));
+                    gains.add(DRUM_BASE * lvl[MIX_DRUM]);   // 100 % = repère très discret ; réglable de 0 à 800 %
+                }
+                boolean[] dry = new boolean[bufs.size()];
+                for (int k = 0; k < dry.length; k++) dry[k] = true;   // aucune résonance sur les imports
                 short[] pcm = VoiceSynth.mixToPcm(bufs, gains, dry);
                 final String what = which.length == 1
                         ? "Lecture : " + snap.get(which[0]).name
                         : "Lecture des " + which.length + " voix ensemble";
                 final String msg;
-                if (sung) msg = what + " (voix humaine seulement)";
+                if (mode == 0) msg = what + " (voix Google seulement)";
+                else if (mode == 2) msg = what + " (voix nature seulement)";
                 else msg = what + " (piano seulement)";
                 ui.post(() -> {
                     if (!player.play(pcm, VoiceSynth.SR)) {

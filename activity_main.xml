@@ -547,6 +547,28 @@
                         android:text="+" />
                 </LinearLayout>
 
+                <!-- Mixage : volume de chaque voix et de la batterie -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="🎚 Volume de chaque voix et de la batterie"
+                    android:textColor="@color/text_dark"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/mixContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/btnMixReset"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="6dp"
+                    android:text="↺ Remettre les volumes par défaut" />
+
                 <!-- Progression de la lecture -->
                 <TextView
                     android:id="@+id/tvPlayProgress"
@@ -590,7 +612,13 @@
                     android:id="@+id/btnSoundMode"
                     style="@style/BtnSoft"
                     android:layout_marginTop="8dp"
-                    android:text="Son : 🎤 Voix humaine seulement" />
+                    android:text="Son : 🎤 Voix Google seulement" />
+
+                <TextView
+                    android:id="@+id/btnBeat"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="Battement : 🥁 Grosse caisse activée" />
 
                 <TextView
                     android:id="@+id/btnPlayAll"
