@@ -26,8 +26,6 @@ public class SettingsController {
     private final ActivityResultLauncher<String[]> picker;
     private final TextView tvStatus, btnCheck, btnRemove;
     private Runnable onChange = () -> { };
-    private final TextView tvGVoice, btnGVoiceDownload, btnGVoiceRemove;
-    private boolean gvBusy = false;
 
     public SettingsController(AppCompatActivity act) {
         this.act = act;
@@ -47,77 +45,76 @@ public class SettingsController {
         btnCheck.setOnClickListener(v -> recheck());
         btnRemove.setOnClickListener(v -> {
             LicenseManager.clear(act);
-            show("Licence retirée de cet appareil.", false);
+            boolean gone = AppFolder.deleteLicence(act);
+            show("Licence retirée de cet appareil" + (gone ? " et supprimée du dossier SolfegeMaster/licence." : "."), false);
             onChange.run();
         });
-        tvGVoice = act.findViewById(R.id.tvGoogleVoiceStatus);
-        btnGVoiceDownload = act.findViewById(R.id.btnGoogleVoiceDownload);
-        btnGVoiceRemove = act.findViewById(R.id.btnGoogleVoiceRemove);
-        btnGVoiceDownload.setOnClickListener(v -> downloadGoogleVoice());
-        btnGVoiceRemove.setOnClickListener(v -> {
-            if (gvBusy) return;
-            GoogleVoice.remove(act);
-            final Context app = act.getApplicationContext();
-            exec.submit(() -> { SampleVoice.reload(app); ui.post(this::refreshGoogleVoice); });
-        });
         refresh();
-        refreshGoogleVoice();
-    }
-
-    private void refreshGoogleVoice() {
-        boolean has = GoogleVoice.isInstalled(act);
-        tvGVoice.setTextColor(act.getResources().getColor(has ? R.color.success_green : R.color.text_dark));
-        tvGVoice.setText(has
-                ? "Voix Google installée ✅ (lecture hors ligne)"
-                : "Voix Google : pas encore téléchargée.");
-        btnGVoiceRemove.setVisibility(has ? android.view.View.VISIBLE : android.view.View.GONE);
-    }
-
-    private void downloadGoogleVoice() {
-        if (gvBusy) return;
-        gvBusy = true;
-        tvGVoice.setTextColor(act.getResources().getColor(R.color.text_dark));
-        tvGVoice.setText("Envoi du solfège à Google…");
-        final Context app = act.getApplicationContext();
-        exec.submit(() -> {
-            try {
-                GoogleVoice.downloadAll(app, msg -> ui.post(() -> tvGVoice.setText(msg)));
-                SampleVoice.reload(app);
-                ui.post(() -> {
-                    gvBusy = false;
-                    refreshGoogleVoice();
-                    if (!SampleVoice.available()) {
-                        tvGVoice.setTextColor(Color.parseColor("#D64545"));
-                        tvGVoice.setText("⚠️ Les syllabes ont été reçues mais n'ont pas pu être analysées. Réessayez.");
-                    }
-                });
-            } catch (Throwable e) {
-                ui.post(() -> {
-                    gvBusy = false;
-                    refreshGoogleVoice();
-                    tvGVoice.setTextColor(Color.parseColor("#D64545"));
-                    tvGVoice.setText("❌ Voix Google : " + e.getMessage());
-                });
-            }
-        });
     }
 
     public void setOnChange(Runnable r) { onChange = r; }
+
+    /**
+     * Dossier SolfegeMaster accessible : s'il contient une licence et que l'application n'en a pas
+     * (réinstallation), elle est importée toute seule ; sinon la licence actuelle y est sauvegardée.
+     */
+    public void autoRestore() {
+        if (!AppFolder.hasAccess(act)) return;
+        if (LicenseManager.hasKey(act)) {
+            AppFolder.syncLicence(act);
+            return;
+        }
+        final byte[] data = AppFolder.readLicence(act);
+        if (data == null) return;
+        show("📁 Licence trouvée dans SolfegeMaster/licence : activation automatique…", false);
+        exec.submit(() -> {
+            try {
+                final LicenseManager.Licence l = LicenseManager.parse(data);
+                final LicenseManager.Check c = LicenseManager.verify(l.key, l.model);
+                final LicenseManager.Check vc = l.voiceKey.isEmpty() || !(c.ok || c.network)
+                        ? null : LicenseManager.verifyVoice(l.voiceKey);
+                ui.post(() -> {
+                    if (c.ok || c.network) {
+                        LicenseManager.save(act, l);
+                        LicenseManager.setOk(act, c.ok);
+                        if (!l.voiceKey.isEmpty()) {
+                            LicenseManager.saveVoice(act, l);
+                            if (vc == null || !vc.ok) LicenseManager.setVoiceOk(act, false);
+                        }
+                        refresh();
+                        tvStatus.append(c.ok ? "\n📁 Licence restaurée automatiquement depuis le dossier SolfegeMaster."
+                                : "\n⚠️ Licence restaurée, mais non vérifiée (pas de connexion) : touchez « Vérifier la licence ».");
+                        onChange.run();
+                    } else {
+                        show("❌ La licence du dossier SolfegeMaster n'est plus valable : " + c.message, false);
+                    }
+                });
+            } catch (Exception e) {
+                ui.post(() -> show("❌ Licence du dossier SolfegeMaster illisible : " + e.getMessage(), false));
+            }
+        });
+    }
 
     public void release() { exec.shutdownNow(); }
 
     /** Met l'affichage à jour selon l'état enregistré. */
     public void refresh() {
         if (LicenseManager.isActive(act)) {
-            show("Licence activée ✅✅", true);
+            show("Licence IA activée ✅✅" + voiceLine(), true);
         } else if (LicenseManager.hasKey(act)) {
-            show("⚠️ Une clé est enregistrée mais n'est pas vérifiée. Touchez « Vérifier la licence ».", false);
+            show("⚠️ Une clé est enregistrée mais n'est pas vérifiée. Touchez « Vérifier la licence »." + voiceLine(), false);
         } else {
             show("Aucune licence. Touchez « Importer la licence » et choisissez le fichier clicence.kop.", false);
         }
         boolean has = LicenseManager.hasKey(act);
         btnCheck.setVisibility(has ? android.view.View.VISIBLE : android.view.View.GONE);
         btnRemove.setVisibility(has ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    private String voiceLine() {
+        if (LicenseManager.isVoiceActive(act)) return "\nVoix humaine (chant) activée ✅✅";
+        if (LicenseManager.hasVoiceKey(act)) return "\n⚠️ Clé voix enregistrée mais non vérifiée.";
+        return "\nVoix humaine : aucune clé voix dans la licence (voix synthétique utilisée).";
     }
 
     private void show(String s, boolean good) {
@@ -145,14 +142,21 @@ public class SettingsController {
             try {
                 LicenseManager.Licence l = LicenseManager.parse(data);
                 LicenseManager.Check c = LicenseManager.verify(l.key, l.model);
+                final LicenseManager.Check vc = !c.ok || l.voiceKey.isEmpty() ? null : LicenseManager.verifyVoice(l.voiceKey);
                 ui.post(() -> {
                     if (c.ok) {
                         LicenseManager.save(act, l);
+                        if (vc != null && vc.ok) LicenseManager.saveVoice(act, l);
                         boolean deleted = deleteFile(uri);
                         refresh();
+                        if (vc != null && !vc.ok)
+                            tvStatus.append("\n❌ Clé voix non activée : " + vc.message);
                         tvStatus.append(deleted
-                                ? "\n🗑 Le fichier clicence.kop a été supprimé du téléphone. La clé est gardée uniquement dans l'application."
-                                : "\n⚠️ La clé est bien gardée dans l'application, mais le fichier n'a pas pu être supprimé automatiquement : supprimez-le vous-même (Fichiers → Téléchargements, ou l'appli où vous l'avez reçu) et videz la corbeille.");
+                                ? "\n🗑 Le fichier d'origine a été supprimé."
+                                : "\n⚠️ Le fichier d'origine n'a pas pu être supprimé automatiquement : supprimez-le vous-même si vous le souhaitez.");
+                        tvStatus.append(AppFolder.syncLicence(act)
+                                ? "\n📁 Licence sauvegardée dans SolfegeMaster/licence : elle sera réimportée toute seule si vous réinstallez l'application."
+                                : "\n⚠️ Licence non sauvegardée dans le dossier SolfegeMaster : autorisez l'accès aux fichiers (réouvrez l'application).");
                         onChange.run();
                     } else {
                         show("❌ Licence non activée : " + c.message, false);
@@ -166,13 +170,20 @@ public class SettingsController {
 
     private void recheck() {
         final String key = LicenseManager.key(act), model = LicenseManager.model(act);
+        final String vkey = LicenseManager.voiceKey(act);
         show("Vérification de la licence (clé et quota)…", false);
         exec.submit(() -> {
             LicenseManager.Check c = LicenseManager.verify(key, model);
+            final LicenseManager.Check vc = vkey.isEmpty() ? null : LicenseManager.verifyVoice(vkey);
             ui.post(() -> {
+                if (vc != null) {
+                    if (vc.ok) LicenseManager.setVoiceOk(act, true);
+                    else if (!vc.network) LicenseManager.setVoiceOk(act, false);
+                }
                 if (c.ok) {
                     LicenseManager.setOk(act, true);
                     refresh();
+                    if (vc != null && !vc.ok) tvStatus.append("\n❌ Clé voix : " + vc.message);
                 } else if (c.network) {
                     show("⚠️ Vérification impossible : " + c.message, false);
                 } else {

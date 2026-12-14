@@ -19,9 +19,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Licence IA : un fichier « clicence.kop » importé dans Paramètres contient la clé API.
- * Formats acceptés : JSON {"cle":"...","modele":"..."} (clair ou encodé en Base64),
- * ou simplement la clé seule sur une ligne.
+ * Licence : un fichier « clicence.kop » importé dans Paramètres contient DEUX clés :
+ *  - la clé IA (Groq ou Claude) qui lit la partition ;
+ *  - la clé voix (Speechify) qui chante les notes et les paroles.
+ * Formats acceptés : JSON {"cle":"...","modele":"...","voix_cle":"...","voix_femme":"...","voix_homme":"..."}
+ * (clair ou encodé en Base64), ou deux clés sur deux lignes (IA puis voix). La clé voix est facultative.
  */
 public final class LicenseManager {
     private LicenseManager() {}
@@ -32,10 +34,18 @@ public final class LicenseManager {
     private static final String ALIAS = "solfege_licence_key";
     private static final String K_MODEL = "api_model";
     private static final String K_OK = "licence_ok";
+    private static final String K_VKEY = "voice_key";            // repli en clair si Keystore indisponible
+    private static final String K_VKEY_ENC = "voice_key_enc";
+    private static final String K_VOK = "voice_ok";
+    private static final String K_VF = "voice_id_f";
+    private static final String K_VM = "voice_id_m";
 
     public static final class Licence {
         public String key = "";
         public String model = "";
+        public String voiceKey = "";      // clé de l'API voix (Speechify), facultative
+        public String voiceFemale = "";   // identifiant de voix féminine (facultatif)
+        public String voiceMale = "";     // identifiant de voix masculine (facultatif)
     }
 
     public static final class Check {
@@ -62,6 +72,34 @@ public final class LicenseManager {
     public static boolean hasKey(Context c) { return !key(c).isEmpty(); }
     public static boolean isActive(Context c) { return hasKey(c) && prefs(c).getBoolean(K_OK, false); }
 
+    public static String voiceKey(Context c) {
+        String enc = prefs(c).getString(K_VKEY_ENC, "");
+        if (!enc.isEmpty()) {
+            try { return decrypt(enc); } catch (Exception e) { return ""; }
+        }
+        return prefs(c).getString(K_VKEY, "");
+    }
+    public static boolean hasVoiceKey(Context c) { return !voiceKey(c).isEmpty(); }
+    public static boolean isVoiceActive(Context c) { return hasVoiceKey(c) && prefs(c).getBoolean(K_VOK, false); }
+    public static String voiceFemale(Context c) { return prefs(c).getString(K_VF, ""); }
+    public static String voiceMale(Context c) { return prefs(c).getString(K_VM, ""); }
+    public static void setVoiceIds(Context c, String female, String male) {
+        prefs(c).edit().putString(K_VF, female).putString(K_VM, male).apply();
+    }
+    public static void setVoiceOk(Context c, boolean ok) { prefs(c).edit().putBoolean(K_VOK, ok).apply(); }
+
+    /** Enregistre la clé voix (chiffrée) après vérification réussie. */
+    public static void saveVoice(Context c, Licence l) {
+        SharedPreferences.Editor ed = prefs(c).edit().putBoolean(K_VOK, true)
+                .putString(K_VF, l.voiceFemale).putString(K_VM, l.voiceMale);
+        try {
+            ed.putString(K_VKEY_ENC, encrypt(l.voiceKey)).remove(K_VKEY);
+        } catch (Exception e) {
+            ed.putString(K_VKEY, l.voiceKey).remove(K_VKEY_ENC);
+        }
+        ed.apply();
+    }
+
     public static void save(Context c, Licence l) {
         SharedPreferences.Editor ed = prefs(c).edit().putString(K_MODEL, l.model).putBoolean(K_OK, true);
         try {
@@ -77,7 +115,8 @@ public final class LicenseManager {
     }
 
     public static void clear(Context c) {
-        prefs(c).edit().remove(K_KEY).remove(K_KEY_ENC).remove(K_MODEL).remove(K_OK).apply();
+        prefs(c).edit().remove(K_KEY).remove(K_KEY_ENC).remove(K_MODEL).remove(K_OK)
+                .remove(K_VKEY).remove(K_VKEY_ENC).remove(K_VOK).remove(K_VF).remove(K_VM).apply();
     }
 
     // ------------------------------------------------------------ stockage chiffré (Keystore)
@@ -126,11 +165,22 @@ public final class LicenseManager {
             JSONObject o = new JSONObject(text);
             l.key = firstString(o, "cle", "clé", "key", "api_key", "apikey").trim();
             l.model = firstString(o, "modele", "modèle", "model", "api_model").trim();
+            l.voiceKey = firstString(o, "voix_cle", "voix_clé", "cle_voix", "clé_voix", "voice_key",
+                    "speechify", "aispeech", "tts_key").trim();
+            String both = firstString(o, "voix_id", "voice_id").trim();
+            l.voiceFemale = firstString(o, "voix_femme", "voice_female", "femme").trim();
+            l.voiceMale = firstString(o, "voix_homme", "voice_male", "homme").trim();
+            if (l.voiceFemale.isEmpty()) l.voiceFemale = both;
+            if (l.voiceMale.isEmpty()) l.voiceMale = both;
         } else {
-            l.key = text.split("\\s+")[0];
+            String[] tok = text.split("\\s+");
+            l.key = tok[0];
+            if (tok.length > 1) l.voiceKey = tok[1];
         }
         if (l.key.length() < 20 || !l.key.matches("[A-Za-z0-9_\\-.]+"))
             throw new Exception("la clé contenue dans le fichier n'a pas un format valide");
+        if (!l.voiceKey.isEmpty() && (l.voiceKey.length() < 20 || !l.voiceKey.matches("[A-Za-z0-9_\\-.]+")))
+            throw new Exception("la clé voix contenue dans le fichier n'a pas un format valide");
         return l;
     }
 
@@ -159,6 +209,18 @@ public final class LicenseManager {
         try {
             if (key.startsWith("sk-ant-")) return verifyClaude(key, model);
             return verifyGroq(key);
+        } catch (java.io.IOException e) {
+            return new Check(false, true, "pas de connexion Internet (" + e.getClass().getSimpleName() + ")");
+        } catch (Exception e) {
+            return new Check(false, false, String.valueOf(e.getMessage()));
+        }
+    }
+
+    /** Vérifie la clé voix (liste des voix) : à appeler hors du thread principal. */
+    public static Check verifyVoice(String voiceKey) {
+        try {
+            Object[] r = SpeechifyClient.call("GET", "/v1/voices", null, voiceKey);
+            return interpret((Integer) r[0], (String) r[1]);
         } catch (java.io.IOException e) {
             return new Check(false, true, "pas de connexion Internet (" + e.getClass().getSimpleName() + ")");
         } catch (Exception e) {

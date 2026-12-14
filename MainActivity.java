@@ -52,7 +52,6 @@ public class MainActivity extends AppCompatActivity {
     private List<Integer> activeSongNotes = songSoprano;
     private double activeOctaveMultiplier = 1.0;
     private boolean activeFemale = true;
-    private int activeVoiceIndex = 0;
     private final ScorePlayer songPlayer = new ScorePlayer();
 
     private SpeechRecognizer speechRecognizer;
@@ -75,7 +74,6 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-
 
         bindViews();
         importController = new ImportController(this);
@@ -115,7 +113,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** Lit le cours uniquement avec la voix Google du téléphone (moteur « Synthèse vocale Google », français). */
     private void setupTts() {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
@@ -123,12 +120,12 @@ public class MainActivity extends AppCompatActivity {
                 ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
                 tts.setSpeechRate(0.9f);
             }
-        }, "com.google.android.tts");
+        });
     }
 
     private void speak(String text) {
         if (!ttsReady) {
-            Toast.makeText(this, "Voix Google française indisponible. Installez « Services vocaux Google » puis le français (Réglages → Synthèse vocale → Google).", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Voix française indisponible. Installez-la dans Réglages → Synthèse vocale.", Toast.LENGTH_LONG).show();
             return;
         }
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cours");
@@ -247,7 +244,7 @@ public class MainActivity extends AppCompatActivity {
     /** Chante la mélodie du pupitre choisi (voix féminine pour soprano/alto, masculine pour ténor/basse). */
     private void playSongWithVoice() {
         final List<Integer> notes = new ArrayList<>(activeSongNotes);
-        final int voiceIndex = activeVoiceIndex;
+        final boolean female = activeFemale;
         final int shift = activeOctaveMultiplier < 1.0 ? -12 : 0;
         songPlayer.stop();
         new Thread(() -> {
@@ -263,8 +260,8 @@ public class MainActivity extends AppCompatActivity {
             }
             double beatSec = 0.55;
             List<float[]> bufs = new ArrayList<>();
-            bufs.add(VoiceSynth.renderVoice(list, voiceIndex, beatSec, notes.size()));
-            short[] pcm = VoiceSynth.mixToPcm(bufs, Arrays.asList(1f), new boolean[]{voiceIndex == 0});
+            bufs.add(VoiceSynth.renderVoice(list, female, beatSec, notes.size()));
+            short[] pcm = VoiceSynth.mixToPcm(bufs, Arrays.asList(1f));
             runOnUiThread(() -> songPlayer.play(pcm, VoiceSynth.SR));
         }).start();
     }
@@ -273,28 +270,24 @@ public class MainActivity extends AppCompatActivity {
         activeFemale = checkedId == R.id.rbSoprano || checkedId == R.id.rbAlto;
         if (checkedId == R.id.rbSoprano) {
             activeSongNotes = songSoprano;
-            activeVoiceIndex = 0;
             activeOctaveMultiplier = 1.0;
             tvStaffHeader.setText("Partition : Pupitre SOPRANO (Clé de Sol)");
             currentClef = "𝄞";
             staffView.setNotes(activeSongNotes, false, currentClef);
         } else if (checkedId == R.id.rbAlto) {
             activeSongNotes = songAlto;
-            activeVoiceIndex = 1;
             activeOctaveMultiplier = 1.0;
             tvStaffHeader.setText("Partition : Pupitre ALTO (Clé de Sol)");
             currentClef = "𝄞";
             staffView.setNotes(activeSongNotes, false, currentClef);
         } else if (checkedId == R.id.rbTenor) {
             activeSongNotes = songTenor;
-            activeVoiceIndex = 2;
             activeOctaveMultiplier = 0.5;
             tvStaffHeader.setText("Partition : Pupitre TÉNOR (Clé de Sol octaviée)");
             currentClef = "𝄞";
             staffView.setNotes(activeSongNotes, false, currentClef);
         } else if (checkedId == R.id.rbBasse) {
             activeSongNotes = songBasse;
-            activeVoiceIndex = 3;
             activeOctaveMultiplier = 0.5;
             tvStaffHeader.setText("Partition : Pupitre BASSE (Clé de Fa)");
             currentClef = "𝄢";
@@ -448,6 +441,16 @@ public class MainActivity extends AppCompatActivity {
         tvChantFeedback.setText(verdict + "\nEntendu : " + (got.isEmpty() ? "« " + spoken + " »" : heard.toString().trim())
                 + "\n" + detail.toString().trim());
         staffView.setNotes(activeSongNotes, true, currentClef);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        AppFolder.onResume(this);
+        if (AppFolder.hasAccess(this)) {
+            if (settingsController != null) settingsController.autoRestore();
+            if (importController != null) importController.refreshStorage();
+        }
     }
 
     @Override

@@ -3,6 +3,10 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- dossier SolfegeMaster à la racine du téléphone (licence + chants), conservé après désinstallation -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <queries>
         <intent>
@@ -11,12 +15,12 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
-        <package android:name="com.google.android.tts" />
     </queries>
 
     <application
         android:largeHeap="true"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:label="Solfège Master"
         android:supportsRtl="true"
         android:theme="@style/Theme.SolfegeMaster">
